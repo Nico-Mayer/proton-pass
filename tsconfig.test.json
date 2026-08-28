@@ -3,8 +3,16 @@
   "compilerOptions": {
     "outDir": ".test-build",
     "rootDir": ".",
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "jsx": "react-jsx"
   },
-  "include": ["src/lib/pass-cli-normalize.test.ts", "src/lib/pass-cli-normalize.ts", "src/lib/types.ts"]
+  "include": [
+    "src/lib/pass-cli-normalize.test.ts",
+    "src/lib/pass-cli-normalize.ts",
+    "src/lib/types.ts",
+    "src/lib/login-url.test.ts",
+    "src/lib/login-url.ts"
+  ]
 }

@@ -1,5 +1,5 @@
 import { getPreferenceValues, environment } from "@raycast/api";
-import { execFile } from "child_process";
+import { execFile, spawn } from "child_process";
 import { homedir } from "os";
 import { delimiter, join } from "path";
 import { promisify } from "util";
@@ -18,6 +18,7 @@ import { clearCache } from "./cache";
 import { ensureCli } from "./cli";
 import { isWindows } from "./platform";
 import { normalizeItem, normalizeItemDetail, normalizeVault, normalizeVaultRole } from "./pass-cli-normalize";
+import { findAuthUrl } from "./login-url";
 
 let mockCacheCleared = false;
 
@@ -204,20 +205,94 @@ function normalizeCliExecutionError(error: unknown, cliPath: string, timeoutMess
   return new PassCliError(safeDetails, "unknown");
 }
 
-export async function loginWithBrowser(): Promise<void> {
-  if (useMockData()) {
-    await ensureMockCacheCleared();
-    return;
-  }
+const LOGIN_TIMEOUT_MS = 10 * 60_000;
+const LOGIN_KILL_GRACE_MS = 3_000;
 
+export interface BrowserLoginHandle {
+  // Fires at most once, if a URL is recognized.
+  onUrl(callback: (url: string) => void): void;
+  // Resolves on exit 0; rejects with a typed PassCliError otherwise.
+  completed: Promise<void>;
+  cancel(): void;
+}
+
+// Never mocked: a simulated success would fabricate a login.
+//
+// spawn, not execFile: `login` prints the URL before it exits, and execFile
+// resolves only on exit.
+export async function startBrowserLogin(): Promise<BrowserLoginHandle> {
   const cliPath = await getCliPathAsync();
-  const env = createExecEnv();
+  const child = spawn(cliPath, ["login"], { env: createExecEnv() });
 
-  try {
-    await execPassCli(cliPath, ["login"], env, 10 * 60_000);
-  } catch (error: unknown) {
-    throw normalizeCliExecutionError(error, cliPath, "Login timed out. Complete browser authentication and try again.");
+  let urlCallback: ((url: string) => void) | undefined;
+  let foundUrl: string | undefined;
+  let stdout = "";
+  let stderr = "";
+  let outcome: "cancelled" | "expired" | undefined;
+  let killTimer: NodeJS.Timeout | undefined;
+
+  function emitUrlIfFound(): void {
+    if (foundUrl) return;
+    const url = findAuthUrl(stdout);
+    if (!url) return;
+    foundUrl = url;
+    urlCallback?.(url);
   }
+
+  // Both streams must be drained: an undrained pipe deadlocks the child.
+  child.stdout.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString();
+    emitUrlIfFound();
+  });
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+
+  function terminate(reason: "cancelled" | "expired"): void {
+    if (outcome || child.exitCode !== null) return;
+    outcome = reason;
+    // SIGTERM first, so the CLI can release its server-side login session.
+    child.kill("SIGTERM");
+    killTimer = setTimeout(() => child.kill("SIGKILL"), LOGIN_KILL_GRACE_MS);
+  }
+
+  const expiryTimer = setTimeout(() => terminate("expired"), LOGIN_TIMEOUT_MS);
+
+  const completed = new Promise<void>((resolve, reject) => {
+    child.on("error", (error) => {
+      clearTimeout(expiryTimer);
+      if (killTimer) clearTimeout(killTimer);
+      reject(normalizeCliExecutionError(error, cliPath, "Login timed out."));
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(expiryTimer);
+      if (killTimer) clearTimeout(killTimer);
+
+      if (outcome === "cancelled") {
+        reject(new PassCliError("Login cancelled.", "login_cancelled"));
+        return;
+      }
+      if (outcome === "expired") {
+        reject(new PassCliError("Login timed out. Please try again.", "login_expired"));
+        return;
+      }
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      reject(normalizeCliExecutionError({ stderr, message: stderr }, cliPath, "Login timed out."));
+    });
+  });
+
+  return {
+    onUrl(callback) {
+      urlCallback = callback;
+      if (foundUrl) callback(foundUrl);
+    },
+    completed,
+    cancel: () => terminate("cancelled"),
+  };
 }
 
 function parseJson<T>(text: string, context: string): T {
@@ -231,12 +306,8 @@ function parseJson<T>(text: string, context: string): T {
   }
 }
 
+// Never mocked: the login command must report the real session state.
 export async function checkAuth(): Promise<boolean> {
-  if (useMockData()) {
-    await ensureMockCacheCleared();
-    return true;
-  }
-
   try {
     await runCli(["info", "--output", "json"]);
     return true;
@@ -246,6 +317,17 @@ export async function checkAuth(): Promise<boolean> {
     }
     throw error;
   }
+}
+
+// Gate for the data commands, which render mock data without a real session.
+// The login command uses checkAuth() directly instead.
+export async function checkDataAccess(): Promise<boolean> {
+  if (useMockData()) {
+    await ensureMockCacheCleared();
+    return true;
+  }
+
+  return checkAuth();
 }
 
 export async function listVaults(): Promise<Vault[]> {
