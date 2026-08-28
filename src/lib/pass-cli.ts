@@ -270,8 +270,7 @@ export async function listVaults(): Promise<Vault[]> {
     throw new PassCliError("Unexpected vault list output from pass-cli.", "invalid_output");
   }
 
-  // 2.3.3's `vault list` carries no role, so every vault would default to
-  // "viewer". `share list` still reports one, keyed by the same share id.
+  // 2.3.3's `vault list` carries no role; `share list` does, keyed by share id.
   const roles = await listShareRoles();
   return vaultsRaw.map((raw) => {
     const vault = normalizeVault(raw);
@@ -294,14 +293,12 @@ async function listShareRoles(): Promise<Map<string, VaultRole>> {
       if (id) roles.set(id, normalizeVaultRole(share.share_role ?? share.role));
     }
   } catch {
-    // A missing role is cosmetic; it must not take the vault list down with it.
+    // A missing role is cosmetic.
   }
   return roles;
 }
 
-// Counted client-side because 2.3.3 stopped reporting a per-vault item count.
-// One CLI call per vault, so callers fetch these in the background rather than
-// blocking the list on them.
+// 2.3.3 reports no item count. One CLI call per vault, so fetch in the background.
 export async function countVaultItems(shareId: string): Promise<number> {
   return withVaultItemCount(shareId);
 }
@@ -314,10 +311,8 @@ async function withVaultItemCount(shareId: string): Promise<number> {
 }
 
 async function listItemsFromVault(shareId: string, vaultName: string): Promise<Item[]> {
-  // 2.3.3 withholds item content from `item list` unless asked. Without this the
-  // payload carries no login block at all, so every item comes back with no
-  // username, email, URL, or TOTP. Not usable with agent sessions, which this
-  // extension never opens.
+  // Without --show-secrets 2.3.3 returns no content, so items lose username,
+  // email, URL and TOTP. Not allowed with agent sessions, which we never open.
   const args = ["item", "list", "--share-id", shareId, "--output", "json", "--show-secrets"];
 
   const output = await runCli(args);
@@ -388,7 +383,7 @@ function unwrapItemResponse(data: unknown): unknown {
   return data;
 }
 
-export async function getItem(shareId: string, itemId: string): Promise<ItemDetail> {
+export async function getItem(shareId: string, itemId: string, vaultName?: string): Promise<ItemDetail> {
   if (useMockData()) {
     const mockDetail = MOCK_ITEM_DETAILS[itemId];
     if (mockDetail) return mockDetail;
@@ -401,7 +396,9 @@ export async function getItem(shareId: string, itemId: string): Promise<ItemDeta
   const data = parseJson<unknown>(output, "item view");
 
   const rawItem = unwrapItemResponse(data);
-  return normalizeItemDetail(rawItem, undefined, shareId);
+  // `item view` carries no vault name; callers listing items already have it.
+  const resolvedVaultName = vaultName ?? (await listVaults()).find((v) => v.shareId === shareId)?.name;
+  return normalizeItemDetail(rawItem, resolvedVaultName, shareId);
 }
 
 export async function getTotpCodes(shareId: string, itemId: string): Promise<Record<string, string>> {

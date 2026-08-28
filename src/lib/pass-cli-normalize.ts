@@ -31,8 +31,6 @@ export function normalizeVault(raw: unknown): Vault {
   const shareId = trimOrUndefined(raw.share_id ?? raw.shareId ?? raw.shareID ?? raw.id);
   const name = trimOrUndefined(raw.name);
   const itemCountValue = raw.itemCount ?? raw.item_count ?? raw.items_count ?? raw.itemsCount;
-  // Left undefined rather than coerced to 0 when the CLI reports no count, so a
-  // vault with unknown contents is not shown as an empty one.
   const itemCount = itemCountValue === undefined || itemCountValue === null ? undefined : Number(itemCountValue);
   const role = normalizeVaultRole(raw.role);
 

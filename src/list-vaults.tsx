@@ -145,16 +145,14 @@ export default function Command() {
     }
   }
 
-  // 2.3.3 stopped reporting a per-vault item count, so it costs one CLI call per
-  // vault. Run after the list is on screen and fill each count in as it lands,
-  // rather than making the whole view wait on all of them.
+  // One CLI call per vault, so fill counts in after the list is on screen.
   async function fillItemCounts(loaded: Vault[]) {
     for (const vault of loaded) {
       try {
         const itemCount = await countVaultItems(vault.shareId);
         setVaults((current) => current.map((v) => (v.shareId === vault.shareId ? { ...v, itemCount } : v)));
       } catch {
-        // A missing count is cosmetic; leave it unknown and keep going.
+        // A missing count is cosmetic.
       }
     }
   }

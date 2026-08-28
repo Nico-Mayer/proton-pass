@@ -9,8 +9,7 @@ export type PasswordType = "random" | "passphrase";
 export interface Vault {
   shareId: string;
   name: string;
-  // Undefined until counted. 2.3.3's `vault list` reports no count, so it is
-  // filled in per vault after the list renders rather than being known upfront.
+  // Undefined when unknown: 2.3.3 reports no count.
   itemCount?: number;
   role: VaultRole;
 }
