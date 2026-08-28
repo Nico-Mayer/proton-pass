@@ -2,9 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyCliError, CLI_ERROR_PATTERNS } from "./cli-errors";
 
-// Both captured verbatim from pass-cli 2.3.3. They share the same generic
-// wrapper — `Error creating client features` — which is exactly why matching on
-// that wrapper reported both as a keyring problem.
+// Both verbatim from pass-cli 2.3.3, sharing the generic wrapper that made
+// matching on it report both as a keyring problem.
 const REAL_KEYRING_FAILURE = `Error: Error creating client features
 
 Caused by:
@@ -30,8 +29,7 @@ test("classifies the real database failure as database_error, not keyring_error"
 });
 
 test("the shared generic wrapper alone does not classify", () => {
-  // It is not a pattern in any bucket, so a client-construction failure whose
-  // cause we have not been taught is reported honestly as unknown.
+  // Not a pattern in any bucket, so an unknown cause is reported as unknown.
   assert.equal(classifyCliError("Error: Error creating client features"), "unknown");
 });
 
@@ -48,11 +46,8 @@ test("reports an unmatched failure as unknown rather than guessing", () => {
 });
 
 test("classification does not depend on evaluation order", () => {
-  // The guarantee: no pattern in one bucket is a substring of a pattern in
-  // another. If that holds, at most one bucket can match any given substring,
-  // so reordering the table cannot change a result. A future pattern that
-  // violates it reintroduces exactly the keyring/database collision this
-  // change removed.
+  // No pattern may be a substring of one in another bucket; if that holds,
+  // reordering the table cannot change a result.
   const collisions: string[] = [];
   for (const a of CLI_ERROR_PATTERNS) {
     for (const b of CLI_ERROR_PATTERNS) {

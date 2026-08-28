@@ -27,9 +27,7 @@ interface ErrorViewProps {
   errorType: PassCliErrorType;
   onRetry?: () => void;
   contextTitle?: string;
-  // Rendered ahead of Retry, so a command can offer a way out that is specific
-  // to it — List Vaults puts its login actions here. Without this the shared
-  // view could not replace that command's inline one without dropping them.
+  // Rendered ahead of Retry; List Vaults puts its login actions here.
   extraActions?: JSX.Element;
 }
 

@@ -31,9 +31,8 @@ export default function Command() {
     loadCached: async () => (await getCachedItems()) ?? undefined,
     loadFresh: () => listItems(),
     saveCache: setCachedItems,
-    // Cheap and synchronous on purpose: the list appears with placeholder codes
-    // immediately, and refreshTotpCodes fills them in as a second stage. Fetching
-    // a code per item here instead would hold the whole view back.
+    // Deliberately cheap: refreshTotpCodes fills the codes in as a second stage,
+    // so the list appears immediately with placeholders.
     transform: async (all) => all.filter((item) => item.hasTotp).map((item) => ({ ...item, currentTotp: undefined })),
     notAuthenticatedMessage: "Not authenticated. Please log in to Proton Pass.",
   });

@@ -15,23 +15,18 @@ const DEFAULT_CLI_COMMAND = "pass-cli";
 
 type CliPathPreferenceValues = { cliPath?: string };
 
-// The one way to obtain a path to the CLI. Everything that executes it, hands it
-// to a terminal, or installs it goes through here, so there is a single
-// normalization and validation rule rather than one per caller.
+// The only way to obtain a CLI path.
 //
-// Returns an UNQUOTED path. Most callers pass it to execFile, which takes an
-// argv array and must not be given a quoted string. Shell quoting is the job of
-// the one caller that builds shell text; see shellQuoteSingle in terminal.ts.
+// Returns an UNQUOTED path: most callers pass it to execFile, which takes argv
+// and must not receive a quoted string. Shell quoting belongs to terminal.ts.
 export async function resolveCliPath(): Promise<string> {
   const configured = normalizeConfiguredCliPath(getPreferenceValues<CliPathPreferenceValues>().cliPath);
-  // The provisioned path is constructed by the extension, so it needs no
-  // user-input validation — only the configured value does.
+  // Only the configured value is user input, so only it is validated.
   return configured ? validateCliPath(configured) : ensureCli();
 }
 
-// The bare command name is treated as "not configured": it only resolves when the
-// CLI happens to be on the caller's PATH, which is exactly not the case when the
-// extension provisioned the CLI itself.
+// The bare command name counts as unconfigured: it resolves only if pass-cli is
+// on PATH, which it is not when the extension provisioned it.
 function normalizeConfiguredCliPath(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   let trimmed = value.trim();

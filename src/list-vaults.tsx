@@ -190,8 +190,7 @@ export default function Command() {
     }
   }
 
-  // The login actions are what kept this command rendering errors inline. They
-  // ride along as extraActions so the shared view can own the rest.
+  // The login actions kept this command rendering errors inline; they ride along.
   const errorView = renderErrorView(
     error?.type ?? null,
     loadVaults,

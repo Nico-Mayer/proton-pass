@@ -14,22 +14,17 @@ import { classifyCliError } from "./cli-errors";
 
 let mockCacheCleared = false;
 
-// Sample data is opt-in: `ray develop` alone shows real data, because a
-// developer with a real session expects to see their own vaults. Use
-// `npm run dev:mock` to get samples instead.
-//
-// The isDevelopment conjunct is deliberate and must stay: it keeps an installed
-// build from being talked into serving sample data by an environment variable it
-// happened to inherit from the user's shell.
+// Opt-in: `ray develop` alone shows real data. Use `npm run dev:mock` for
+// samples. The isDevelopment conjunct must stay, so an inherited env var cannot
+// make an installed build serve sample data.
 const USE_MOCK_DATA = environment.isDevelopment && process.env.PROTON_PASS_MOCK === "1";
 
 function useMockData(): boolean {
   return USE_MOCK_DATA;
 }
 
-// The one place sample data is substituted. Its shape is deliberately "supply
-// this data": session state is not data it can return, so authentication cannot
-// be simulated through it even by mistake.
+// The one place sample data is substituted. It supplies data only, so
+// authentication cannot be simulated through it.
 async function withMockData<T>(sample: () => T, real: () => Promise<T>): Promise<T> {
   if (!useMockData()) return real();
   await ensureMockCacheCleared();
@@ -360,8 +355,7 @@ export async function listItems(shareId?: string, knownVaults?: Vault[]): Promis
   return withMockData(
     () => (shareId ? MOCK_ITEMS.filter((item) => item.shareId === shareId) : MOCK_ITEMS),
     async () => {
-      // Callers that already hold the vault list pass it in; refetching it here
-      // would cost a round trip for something they just paid for.
+      // Callers holding the vault list pass it in, saving a round trip.
       const vaults = knownVaults ?? (await listVaults());
 
       if (shareId) {
@@ -369,9 +363,8 @@ export async function listItems(shareId?: string, knownVaults?: Vault[]): Promis
         return listItemsFromVault(shareId, vault?.name ?? "Unknown Vault");
       }
 
-      // One round trip per vault, so they go out together. A vault that fails is
-      // reported and skipped rather than failing the whole listing, which is the
-      // behaviour the sequential loop this replaced already had.
+      // One round trip per vault, so issue them together. A failing vault is
+      // reported and skipped, as in the sequential loop this replaced.
       const perVault = await Promise.all(
         vaults.map(async (vault) => {
           try {

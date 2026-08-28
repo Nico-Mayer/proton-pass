@@ -1,18 +1,13 @@
-// Kept free of Raycast and Node imports so it can be unit tested directly, the
-// same way pass-cli-normalize.ts and login-url.ts are.
+// No Raycast or Node imports, so this is unit testable directly.
 
 import { PassCliErrorType } from "./types";
 
-// Each cause is identified by its OWN detail, never by a generic wrapper.
+// Each cause is matched on its own detail, never on a generic wrapper:
+// `error creating client features` covers both an unreadable keyring and an
+// undecryptable database, and matching it reported both as a keyring problem.
 //
-// This matters because `error creating client features` is what the CLI emits
-// for any failure to construct its client, and at least two unrelated causes
-// arrive inside it — an unreadable keyring and an undecryptable local database.
-// Matching the wrapper reported both as a keyring problem and sent users to fix
-// the wrong thing.
-//
-// No pattern here is a substring of a pattern in another bucket, so the result
-// does not depend on evaluation order. A test asserts that property.
+// No pattern is a substring of one in another bucket, so order does not matter.
+// A test asserts that.
 export const CLI_ERROR_PATTERNS: ReadonlyArray<{ type: PassCliErrorType; patterns: readonly string[] }> = [
   {
     type: "database_error",
