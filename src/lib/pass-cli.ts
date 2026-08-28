@@ -22,13 +22,28 @@ import { findAuthUrl } from "./login-url";
 
 let mockCacheCleared = false;
 
-// Seed the extension with local demo data while running `ray develop` / `npm run dev`.
-const USE_MOCK_DATA = environment.isDevelopment;
+// Sample data is opt-in: `ray develop` alone shows real data, because a
+// developer with a real session expects to see their own vaults. Use
+// `npm run dev:mock` to get samples instead.
+//
+// The isDevelopment conjunct is deliberate and must stay: it keeps an installed
+// build from being talked into serving sample data by an environment variable it
+// happened to inherit from the user's shell.
+const USE_MOCK_DATA = environment.isDevelopment && process.env.PROTON_PASS_MOCK === "1";
 const DEFAULT_CLI_COMMAND = "pass-cli";
 type CliPathPreferenceValues = { cliPath?: string };
 
 function useMockData(): boolean {
   return USE_MOCK_DATA;
+}
+
+// The one place sample data is substituted. Its shape is deliberately "supply
+// this data": session state is not data it can return, so authentication cannot
+// be simulated through it even by mistake.
+async function withMockData<T>(sample: () => T, real: () => Promise<T>): Promise<T> {
+  if (!useMockData()) return real();
+  await ensureMockCacheCleared();
+  return sample();
 }
 
 async function ensureMockCacheCleared(): Promise<void> {
@@ -331,26 +346,26 @@ export async function checkDataAccess(): Promise<boolean> {
 }
 
 export async function listVaults(): Promise<Vault[]> {
-  if (useMockData()) {
-    await ensureMockCacheCleared();
-    return MOCK_VAULTS;
-  }
+  return withMockData(
+    () => MOCK_VAULTS,
+    async () => {
+      // Independent calls, one round trip each, so issue them together.
+      const [output, roles] = await Promise.all([runCli(["vault", "list", "--output", "json"]), listShareRoles()]);
+      const data = parseJson<unknown>(output, "vault list");
 
-  const output = await runCli(["vault", "list", "--output", "json"]);
-  const data = parseJson<unknown>(output, "vault list");
+      const vaultsRaw = Array.isArray(data) ? data : isRecord(data) ? (data.vaults as unknown) : undefined;
+      if (!Array.isArray(vaultsRaw)) {
+        throw new PassCliError("Unexpected vault list output from pass-cli.", "invalid_output");
+      }
 
-  const vaultsRaw = Array.isArray(data) ? data : isRecord(data) ? (data.vaults as unknown) : undefined;
-  if (!Array.isArray(vaultsRaw)) {
-    throw new PassCliError("Unexpected vault list output from pass-cli.", "invalid_output");
-  }
-
-  // 2.3.3's `vault list` carries no role; `share list` does, keyed by share id.
-  const roles = await listShareRoles();
-  return vaultsRaw.map((raw) => {
-    const vault = normalizeVault(raw);
-    const role = roles.get(vault.shareId);
-    return role ? { ...vault, role } : vault;
-  });
+      // 2.3.3's `vault list` carries no role; `share list` does, keyed by share id.
+      return vaultsRaw.map((raw) => {
+        const vault = normalizeVault(raw);
+        const role = roles.get(vault.shareId);
+        return role ? { ...vault, role } : vault;
+      });
+    },
+  );
 }
 
 async function listShareRoles(): Promise<Map<string, VaultRole>> {
@@ -374,14 +389,10 @@ async function listShareRoles(): Promise<Map<string, VaultRole>> {
 
 // 2.3.3 reports no item count. One CLI call per vault, so fetch in the background.
 export async function countVaultItems(shareId: string): Promise<number> {
-  return withVaultItemCount(shareId);
-}
-
-async function withVaultItemCount(shareId: string): Promise<number> {
-  if (useMockData()) {
-    return MOCK_ITEMS.filter((item) => item.shareId === shareId).length;
-  }
-  return (await listItemsFromVault(shareId, "")).length;
+  return withMockData(
+    () => MOCK_ITEMS.filter((item) => item.shareId === shareId).length,
+    async () => (await listItemsFromVault(shareId, "")).length,
+  );
 }
 
 async function listItemsFromVault(shareId: string, vaultName: string): Promise<Item[]> {
@@ -407,35 +418,32 @@ async function listItemsFromVault(shareId: string, vaultName: string): Promise<I
 }
 
 export async function listItems(shareId?: string): Promise<Item[]> {
-  if (useMockData()) {
-    await ensureMockCacheCleared();
-    if (shareId) {
-      return MOCK_ITEMS.filter((item) => item.shareId === shareId);
-    }
-    return MOCK_ITEMS;
-  }
+  return withMockData(
+    () => (shareId ? MOCK_ITEMS.filter((item) => item.shareId === shareId) : MOCK_ITEMS),
+    async () => {
+      if (shareId) {
+        const vaults = await listVaults();
+        const vault = vaults.find((v) => v.shareId === shareId);
+        return listItemsFromVault(shareId, vault?.name ?? "Unknown Vault");
+      }
 
-  if (shareId) {
-    const vaults = await listVaults();
-    const vault = vaults.find((v) => v.shareId === shareId);
-    return listItemsFromVault(shareId, vault?.name ?? "Unknown Vault");
-  }
+      const vaults = await listVaults();
+      const allItems: Item[] = [];
 
-  const vaults = await listVaults();
-  const allItems: Item[] = [];
+      for (const vault of vaults) {
+        try {
+          const items = await listItemsFromVault(vault.shareId, vault.name);
+          allItems.push(...items);
+        } catch (error) {
+          const errorType = error instanceof PassCliError ? error.type : "unknown";
+          const message = error instanceof Error ? error.message : "Unknown error";
+          console.error(`Failed to list items from vault ${vault.name} (${errorType}): ${message}`);
+        }
+      }
 
-  for (const vault of vaults) {
-    try {
-      const items = await listItemsFromVault(vault.shareId, vault.name);
-      allItems.push(...items);
-    } catch (error) {
-      const errorType = error instanceof PassCliError ? error.type : "unknown";
-      const message = error instanceof Error ? error.message : "Unknown error";
-      console.error(`Failed to list items from vault ${vault.name} (${errorType}): ${message}`);
-    }
-  }
-
-  return allItems;
+      return allItems;
+    },
+  );
 }
 
 function unwrapItemResponse(data: unknown): unknown {
@@ -458,21 +466,24 @@ function unwrapItemResponse(data: unknown): unknown {
 }
 
 export async function getItem(shareId: string, itemId: string, vaultName?: string): Promise<ItemDetail> {
-  if (useMockData()) {
-    const mockDetail = MOCK_ITEM_DETAILS[itemId];
-    if (mockDetail) return mockDetail;
-    const mockItem = MOCK_ITEMS.find((i) => i.itemId === itemId && i.shareId === shareId);
-    if (mockItem) return { ...mockItem, password: "mock-password-123" };
-    throw new PassCliError("Item not found", "invalid_output");
-  }
+  return withMockData(
+    () => {
+      const mockDetail = MOCK_ITEM_DETAILS[itemId];
+      if (mockDetail) return mockDetail;
+      const mockItem = MOCK_ITEMS.find((i) => i.itemId === itemId && i.shareId === shareId);
+      if (mockItem) return { ...mockItem, password: "mock-password-123" };
+      throw new PassCliError("Item not found", "invalid_output");
+    },
+    async () => {
+      const output = await runCli(["item", "view", "--share-id", shareId, "--item-id", itemId, "--output", "json"]);
+      const data = parseJson<unknown>(output, "item view");
 
-  const output = await runCli(["item", "view", "--share-id", shareId, "--item-id", itemId, "--output", "json"]);
-  const data = parseJson<unknown>(output, "item view");
-
-  const rawItem = unwrapItemResponse(data);
-  // `item view` carries no vault name; callers listing items already have it.
-  const resolvedVaultName = vaultName ?? (await listVaults()).find((v) => v.shareId === shareId)?.name;
-  return normalizeItemDetail(rawItem, resolvedVaultName, shareId);
+      const rawItem = unwrapItemResponse(data);
+      // `item view` carries no vault name; callers listing items already have it.
+      const resolvedVaultName = vaultName ?? (await listVaults()).find((v) => v.shareId === shareId)?.name;
+      return normalizeItemDetail(rawItem, resolvedVaultName, shareId);
+    },
+  );
 }
 
 export async function getTotpCodes(shareId: string, itemId: string): Promise<Record<string, string>> {
@@ -492,22 +503,25 @@ export async function getTotpCodes(shareId: string, itemId: string): Promise<Rec
 }
 
 export async function getTotp(shareId: string, itemId: string): Promise<string> {
-  if (useMockData()) {
-    const mockCode = MOCK_TOTP_CODES[itemId];
-    if (mockCode) return mockCode;
-    throw new PassCliError("No TOTP fields found for this item.", "invalid_output");
-  }
+  return withMockData(
+    () => {
+      const mockCode = MOCK_TOTP_CODES[itemId];
+      if (mockCode) return mockCode;
+      throw new PassCliError("No TOTP fields found for this item.", "invalid_output");
+    },
+    async () => {
+      const codes = await getTotpCodes(shareId, itemId);
+      const preferred = codes.totp;
+      if (preferred) return preferred;
 
-  const codes = await getTotpCodes(shareId, itemId);
-  const preferred = codes.totp;
-  if (preferred) return preferred;
-
-  const firstKey = Object.keys(codes).sort()[0];
-  const first = firstKey ? codes[firstKey] : undefined;
-  if (!first) {
-    throw new PassCliError("No TOTP fields found for this item.", "invalid_output");
-  }
-  return first;
+      const firstKey = Object.keys(codes).sort()[0];
+      const first = firstKey ? codes[firstKey] : undefined;
+      if (!first) {
+        throw new PassCliError("No TOTP fields found for this item.", "invalid_output");
+      }
+      return first;
+    },
+  );
 }
 
 export async function generatePassword(options: PasswordOptions): Promise<string> {

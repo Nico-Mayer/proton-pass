@@ -129,6 +129,7 @@
   "scripts": {
     "build": "ray build",
     "dev": "ray develop",
+    "dev:mock": "PROTON_PASS_MOCK=1 ray develop",
     "fix-lint": "ray lint --fix",
     "lint": "ray lint",
     "test": "rm -rf .test-build && tsc -p tsconfig.test.json && node --test .test-build/src/lib/pass-cli-normalize.test.js .test-build/src/lib/login-url.test.js",
