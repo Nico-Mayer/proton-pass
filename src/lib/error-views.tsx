@@ -56,6 +56,15 @@ function getErrorConfig(errorType: PassCliErrorType, contextTitle?: string): Err
         showDocsLink: true,
         showRetry: false,
       };
+    case "database_error":
+      return {
+        icon: Icon.HardDrive,
+        title: "Local Database Unreadable",
+        description:
+          "pass-cli could not open its local database. Run pass-cli logout --force to reset local state, then log in again.",
+        showDocsLink: true,
+        showRetry: true,
+      };
     case "keyring_error":
       return {
         icon: Icon.Key,
