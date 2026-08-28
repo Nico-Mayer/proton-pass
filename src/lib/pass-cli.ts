@@ -3,11 +3,20 @@ import { execFile } from "child_process";
 import { homedir } from "os";
 import { delimiter } from "path";
 import { promisify } from "util";
-import { Item, ItemDetail, PassCliError, PassCliErrorType, PasswordOptions, PasswordScore, Vault } from "./types";
+import {
+  Item,
+  ItemDetail,
+  PassCliError,
+  PassCliErrorType,
+  PasswordOptions,
+  PasswordScore,
+  Vault,
+  VaultRole,
+} from "./types";
 import { MOCK_VAULTS, MOCK_ITEMS, MOCK_ITEM_DETAILS, MOCK_TOTP_CODES } from "./mock-data";
 import { clearCache } from "./cache";
 import { ensureCli } from "./cli";
-import { normalizeItem, normalizeItemDetail, normalizeVault } from "./pass-cli-normalize";
+import { normalizeItem, normalizeItemDetail, normalizeVault, normalizeVaultRole } from "./pass-cli-normalize";
 
 let mockCacheCleared = false;
 
@@ -261,11 +270,55 @@ export async function listVaults(): Promise<Vault[]> {
     throw new PassCliError("Unexpected vault list output from pass-cli.", "invalid_output");
   }
 
-  return vaultsRaw.map(normalizeVault);
+  // 2.3.3's `vault list` carries no role, so every vault would default to
+  // "viewer". `share list` still reports one, keyed by the same share id.
+  const roles = await listShareRoles();
+  return vaultsRaw.map((raw) => {
+    const vault = normalizeVault(raw);
+    const role = roles.get(vault.shareId);
+    return role ? { ...vault, role } : vault;
+  });
+}
+
+async function listShareRoles(): Promise<Map<string, VaultRole>> {
+  const roles = new Map<string, VaultRole>();
+  try {
+    const output = await runCli(["share", "list", "--output", "json"]);
+    const data = parseJson<unknown>(output, "share list");
+    const sharesRaw = Array.isArray(data) ? data : isRecord(data) ? (data.shares as unknown) : undefined;
+    if (!Array.isArray(sharesRaw)) return roles;
+
+    for (const share of sharesRaw) {
+      if (!isRecord(share)) continue;
+      const id = trimOrUndefined(share.id ?? share.share_id);
+      if (id) roles.set(id, normalizeVaultRole(share.share_role ?? share.role));
+    }
+  } catch {
+    // A missing role is cosmetic; it must not take the vault list down with it.
+  }
+  return roles;
+}
+
+// Counted client-side because 2.3.3 stopped reporting a per-vault item count.
+// One CLI call per vault, so callers fetch these in the background rather than
+// blocking the list on them.
+export async function countVaultItems(shareId: string): Promise<number> {
+  return withVaultItemCount(shareId);
+}
+
+async function withVaultItemCount(shareId: string): Promise<number> {
+  if (useMockData()) {
+    return MOCK_ITEMS.filter((item) => item.shareId === shareId).length;
+  }
+  return (await listItemsFromVault(shareId, "")).length;
 }
 
 async function listItemsFromVault(shareId: string, vaultName: string): Promise<Item[]> {
-  const args = ["item", "list", "--share-id", shareId, "--output", "json"];
+  // 2.3.3 withholds item content from `item list` unless asked. Without this the
+  // payload carries no login block at all, so every item comes back with no
+  // username, email, URL, or TOTP. Not usable with agent sessions, which this
+  // extension never opens.
+  const args = ["item", "list", "--share-id", shareId, "--output", "json", "--show-secrets"];
 
   const output = await runCli(args);
   const data = parseJson<unknown>(output, "item list");

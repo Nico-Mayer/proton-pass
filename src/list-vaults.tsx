@@ -1,6 +1,6 @@
 import { List, ActionPanel, Action, Icon, showToast, Toast, Color, getPreferenceValues } from "@raycast/api";
 import { useState, useEffect, useRef } from "react";
-import { listVaults, listItems, checkAuth, loginWithBrowser } from "./lib/pass-cli";
+import { listVaults, listItems, checkAuth, loginWithBrowser, countVaultItems } from "./lib/pass-cli";
 import { Vault, Item, PassCliError, VaultRole, PROTON_PASS_CLI_DOCS } from "./lib/types";
 import { getItemIcon } from "./lib/utils";
 import { getCachedVaults, setCachedVaults, getCachedItemsForVault, setCachedItemsForVault } from "./lib/cache";
@@ -130,6 +130,7 @@ export default function Command() {
       const freshVaults = await listVaults();
       setVaults(freshVaults);
       await setCachedVaults(freshVaults);
+      void fillItemCounts(freshVaults);
     } catch (err: unknown) {
       if (!hasLoadedFromCache.current) {
         if (err instanceof PassCliError) {
@@ -141,6 +142,20 @@ export default function Command() {
       }
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  // 2.3.3 stopped reporting a per-vault item count, so it costs one CLI call per
+  // vault. Run after the list is on screen and fill each count in as it lands,
+  // rather than making the whole view wait on all of them.
+  async function fillItemCounts(loaded: Vault[]) {
+    for (const vault of loaded) {
+      try {
+        const itemCount = await countVaultItems(vault.shareId);
+        setVaults((current) => current.map((v) => (v.shareId === vault.shareId ? { ...v, itemCount } : v)));
+      } catch {
+        // A missing count is cosmetic; leave it unknown and keep going.
+      }
     }
   }
 
@@ -321,7 +336,9 @@ export default function Command() {
             icon={Icon.Folder}
             title={vault.name}
             accessories={[
-              { text: `${vault.itemCount} ${vault.itemCount === 1 ? "item" : "items"}` },
+              ...(vault.itemCount === undefined
+                ? []
+                : [{ text: `${vault.itemCount} ${vault.itemCount === 1 ? "item" : "items"}` }]),
               {
                 tag: {
                   value: vault.role,
