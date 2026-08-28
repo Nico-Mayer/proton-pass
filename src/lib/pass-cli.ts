@@ -356,31 +356,36 @@ async function listItemsFromVault(shareId: string, vaultName: string): Promise<I
     .map((item) => normalizeItem(item, vaultName, shareId));
 }
 
-export async function listItems(shareId?: string): Promise<Item[]> {
+export async function listItems(shareId?: string, knownVaults?: Vault[]): Promise<Item[]> {
   return withMockData(
     () => (shareId ? MOCK_ITEMS.filter((item) => item.shareId === shareId) : MOCK_ITEMS),
     async () => {
+      // Callers that already hold the vault list pass it in; refetching it here
+      // would cost a round trip for something they just paid for.
+      const vaults = knownVaults ?? (await listVaults());
+
       if (shareId) {
-        const vaults = await listVaults();
         const vault = vaults.find((v) => v.shareId === shareId);
         return listItemsFromVault(shareId, vault?.name ?? "Unknown Vault");
       }
 
-      const vaults = await listVaults();
-      const allItems: Item[] = [];
+      // One round trip per vault, so they go out together. A vault that fails is
+      // reported and skipped rather than failing the whole listing, which is the
+      // behaviour the sequential loop this replaced already had.
+      const perVault = await Promise.all(
+        vaults.map(async (vault) => {
+          try {
+            return await listItemsFromVault(vault.shareId, vault.name);
+          } catch (error) {
+            const errorType = error instanceof PassCliError ? error.type : "unknown";
+            const message = error instanceof Error ? error.message : "Unknown error";
+            console.error(`Failed to list items from vault ${vault.name} (${errorType}): ${message}`);
+            return [];
+          }
+        }),
+      );
 
-      for (const vault of vaults) {
-        try {
-          const items = await listItemsFromVault(vault.shareId, vault.name);
-          allItems.push(...items);
-        } catch (error) {
-          const errorType = error instanceof PassCliError ? error.type : "unknown";
-          const message = error instanceof Error ? error.message : "Unknown error";
-          console.error(`Failed to list items from vault ${vault.name} (${errorType}): ${message}`);
-        }
-      }
-
-      return allItems;
+      return perVault.flat();
     },
   );
 }

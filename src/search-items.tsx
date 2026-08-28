@@ -317,7 +317,10 @@ export default function Command() {
       return cachedItems && cachedVaults ? { items: cachedItems, vaults: cachedVaults } : undefined;
     },
     loadFresh: async () => {
-      const [items, vaults] = await Promise.all([listItems(), listVaults()]);
+      // listItems() would otherwise fetch the vault list again internally, so
+      // it is fetched once here and handed over.
+      const vaults = await listVaults();
+      const items = await listItems(undefined, vaults);
       return { items, vaults };
     },
     saveCache: async ({ items, vaults }) => {

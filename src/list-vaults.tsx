@@ -121,14 +121,16 @@ export default function Command() {
   // One CLI call per vault, so fill counts in after the list is on screen.
   async function fillItemCounts() {
     const loaded = await getCachedVaults();
-    for (const vault of loaded ?? []) {
-      try {
-        const itemCount = await countVaultItems(vault.shareId);
-        setVaults((current) => (current ?? []).map((v) => (v.shareId === vault.shareId ? { ...v, itemCount } : v)));
-      } catch {
-        // A missing count is cosmetic.
-      }
-    }
+    await Promise.all(
+      (loaded ?? []).map(async (vault) => {
+        try {
+          const itemCount = await countVaultItems(vault.shareId);
+          setVaults((current) => (current ?? []).map((v) => (v.shareId === vault.shareId ? { ...v, itemCount } : v)));
+        } catch {
+          // A missing count is cosmetic.
+        }
+      }),
+    );
   }
 
   async function handleBrowserLogin() {
