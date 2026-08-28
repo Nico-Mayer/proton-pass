@@ -4,6 +4,7 @@ import { generatePassword, passwordScore } from "./lib/pass-cli";
 import { PasswordScore, PassCliError, PassCliErrorType, PasswordType } from "./lib/types";
 import { getPasswordStrengthLabel, getPasswordStrengthIcon, maskPassword } from "./lib/utils";
 import { renderErrorView } from "./lib/error-views";
+import { platformShortcut } from "./lib/shortcuts";
 
 const MIN_RANDOM_LENGTH = 8;
 const MAX_RANDOM_LENGTH = 128;
@@ -183,25 +184,25 @@ export default function Command() {
         title="Copy Password"
         icon={Icon.Clipboard}
         onAction={copyPassword}
-        shortcut={{ modifiers: ["cmd"], key: "c" }}
+        shortcut={platformShortcut(["cmd"], "c")}
       />
       <Action
         title="Copy and Generate Next"
         icon={Icon.ArrowClockwise}
         onAction={copyAndGenerate}
-        shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
+        shortcut={platformShortcut(["cmd", "shift"], "c")}
       />
       <Action
         title="Generate New Password"
         icon={Icon.Shuffle}
         onAction={() => generate(settings)}
-        shortcut={{ modifiers: ["cmd"], key: "r" }}
+        shortcut={platformShortcut(["cmd"], "r")}
       />
       <Action
         title={showPassword ? "Hide Password" : "Show Password"}
         icon={showPassword ? Icon.EyeDisabled : Icon.Eye}
         onAction={() => setShowPassword(!showPassword)}
-        shortcut={{ modifiers: ["cmd"], key: "y" }}
+        shortcut={platformShortcut(["cmd"], "y")}
       />
       <Action
         title={settings.type === "random" ? "Switch to Passphrase" : "Switch to Random Password"}
@@ -212,7 +213,7 @@ export default function Command() {
             type: previous.type === "random" ? "passphrase" : "random",
           }))
         }
-        shortcut={{ modifiers: ["cmd"], key: "t" }}
+        shortcut={platformShortcut(["cmd"], "t")}
       />
 
       {settings.type === "random" ? (

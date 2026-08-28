@@ -6,6 +6,7 @@ import { createHash } from "crypto";
 import { createReadStream } from "fs";
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { isMacOS, isWindows } from "./platform";
 
 const execFileAsync = promisify(execFile);
 
@@ -14,6 +15,11 @@ const CLI_VERSION = "2.3.3";
 interface CliPlatformInfo {
   filename: string;
   sha256: string;
+  // Set when the download is an archive rather than a bare executable. Windows
+  // builds ship a zip holding the executable plus a sidecar library whose name
+  // changes between releases, so the archive is unpacked wholesale instead of
+  // by member name.
+  archive?: boolean;
 }
 
 const CLI_PLATFORMS: Record<string, CliPlatformInfo> = {
@@ -24,6 +30,11 @@ const CLI_PLATFORMS: Record<string, CliPlatformInfo> = {
   "darwin-x64": {
     filename: "pass-cli-macos-x86_64",
     sha256: "275f6159f63d152ecdd9d4e2969ef515291619005e0d30ab762daee26081621c",
+  },
+  "win32-x64": {
+    filename: "pass-cli-windows-x86_64.zip",
+    sha256: "4169c7644e3475f294d265e2f1262476573e41d372b905187222c52f1c6dbca5",
+    archive: true,
   },
 };
 
@@ -38,11 +49,66 @@ export function passCliDirectory(): string {
 }
 
 export function passCliFilepath(): string {
-  return path.join(passCliDirectory(), "pass-cli");
+  return path.join(passCliDirectory(), isWindows ? "pass-cli.exe" : "pass-cli");
 }
 
 export function isCliInstalled(): boolean {
   return fs.existsSync(passCliFilepath());
+}
+
+// Windows 10 1803 and later ship bsdtar at this path, and it reads zip
+// archives. Calling it directly keeps unpacking free of extra dependencies and
+// clear of the PowerShell script host, whose execution policy is a common
+// source of install failures.
+function systemTarFilepath(): string {
+  const systemRoot = process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows";
+  return path.join(systemRoot, "System32", "tar.exe");
+}
+
+async function hashFile(filepath: string): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const hash = createHash("sha256");
+    const stream = createReadStream(filepath);
+    stream.on("data", (data) => hash.update(data));
+    stream.on("end", () => resolve(hash.digest("hex")));
+    stream.on("error", reject);
+  });
+}
+
+async function installDownloadedCli(downloadedFile: string, platformInfo: CliPlatformInfo): Promise<void> {
+  const dir = passCliDirectory();
+  await afs.mkdir(dir, { recursive: true });
+
+  if (!platformInfo.archive) {
+    await afs.copyFile(downloadedFile, passCliFilepath());
+    return;
+  }
+
+  await execFileAsync(systemTarFilepath(), ["-xf", downloadedFile, "-C", dir]);
+
+  if (!isCliInstalled()) {
+    throw new Error("Archive did not contain the pass-cli executable.");
+  }
+}
+
+async function applyMacOSPostInstall(cli: string): Promise<void> {
+  await afs.chmod(cli, "755");
+
+  // Remove macOS quarantine attribute — downloaded binaries are quarantined by
+  // Gatekeeper and will fail to execute without this step.
+  try {
+    await execFileAsync("/usr/bin/xattr", ["-d", "com.apple.quarantine", cli]);
+  } catch {
+    // Attribute may not be present; ignore.
+  }
+}
+
+function failInstall(toast: Toast, prefix: string, error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error);
+  toast.style = Toast.Style.Failure;
+  toast.title = "Failed to Install Proton Pass CLI";
+  toast.message = message;
+  throw new Error(`${prefix}: ${message}`);
 }
 
 export async function ensureCli(): Promise<string> {
@@ -69,12 +135,11 @@ export async function ensureCli(): Promise<string> {
   }
 
   const binaryUrl = `https://proton.me/download/pass-cli/${CLI_VERSION}/${platformInfo.filename}`;
-  const dir = passCliDirectory();
   const tempDir = path.join(environment.supportPath, ".tmp");
 
   console.log(`Downloading pass-cli from: ${binaryUrl}`);
 
-  const downloadedFile = path.join(tempDir, "pass-cli");
+  const downloadedFile = path.join(tempDir, platformInfo.filename);
 
   try {
     await afs.mkdir(tempDir, { recursive: true });
@@ -86,20 +151,11 @@ export async function ensureCli(): Promise<string> {
     await afs.writeFile(downloadedFile, buffer);
     installToast.message = "Download complete. Verifying binary...";
   } catch (error) {
-    installToast.style = Toast.Style.Failure;
-    installToast.title = "Failed to Install Proton Pass CLI";
-    installToast.message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Could not download pass-cli: ${error instanceof Error ? error.message : String(error)}`);
+    failInstall(installToast, "Could not download pass-cli", error);
   }
 
   try {
-    const fileHash = await new Promise<string>((resolve, reject) => {
-      const hash = createHash("sha256");
-      const stream = createReadStream(downloadedFile);
-      stream.on("data", (data) => hash.update(data));
-      stream.on("end", () => resolve(hash.digest("hex")));
-      stream.on("error", reject);
-    });
+    const fileHash = await hashFile(downloadedFile);
     console.log(`Downloaded file hash: ${fileHash}`);
     console.log(`Expected hash: ${platformInfo.sha256}`);
 
@@ -108,13 +164,12 @@ export async function ensureCli(): Promise<string> {
     }
 
     installToast.message = "Installing binary...";
-    await afs.mkdir(dir, { recursive: true });
-    await afs.copyFile(downloadedFile, cli);
+    await installDownloadedCli(downloadedFile, platformInfo);
   } catch (error) {
-    installToast.style = Toast.Style.Failure;
-    installToast.title = "Failed to Install Proton Pass CLI";
-    installToast.message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Could not verify pass-cli: ${error instanceof Error ? error.message : String(error)}`);
+    // Leave nothing half-installed behind: a partially extracted archive would
+    // otherwise make isCliInstalled() report success.
+    await clearCliCache();
+    failInstall(installToast, "Could not install pass-cli", error);
   } finally {
     try {
       await afs.rm(tempDir, { recursive: true });
@@ -123,26 +178,13 @@ export async function ensureCli(): Promise<string> {
     }
   }
 
-  try {
-    await afs.chmod(cli, "755");
-  } catch (error) {
+  if (isMacOS) {
     try {
-      await afs.rm(cli);
-    } catch {
-      // Ignore cleanup errors
+      await applyMacOSPostInstall(cli);
+    } catch (error) {
+      await clearCliCache();
+      failInstall(installToast, "Could not set permissions on pass-cli", error);
     }
-    installToast.style = Toast.Style.Failure;
-    installToast.title = "Failed to Install Proton Pass CLI";
-    installToast.message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Could not set permissions on pass-cli: ${error instanceof Error ? error.message : String(error)}`);
-  }
-
-  // Remove macOS quarantine attribute — downloaded binaries are quarantined by
-  // Gatekeeper and will fail to execute without this step.
-  try {
-    await execFileAsync("/usr/bin/xattr", ["-d", "com.apple.quarantine", cli]);
-  } catch {
-    // Attribute may not be present; ignore.
   }
 
   console.log("pass-cli installed successfully at:", cli);

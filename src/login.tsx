@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { checkAuth, loginWithBrowser } from "./lib/pass-cli";
 import { PassCliError, PROTON_PASS_CLI_DOCS } from "./lib/types";
 import { openTerminalForLogin } from "./lib/terminal";
+import { platformShortcut } from "./lib/shortcuts";
 
 type AuthState = "loading" | "not-installed" | "not-authenticated" | "authenticated";
 
@@ -102,13 +103,13 @@ export default function Command() {
                 title="Open Terminal Login (Fallback)"
                 icon={Icon.Terminal}
                 onAction={openTerminalForLogin}
-                shortcut={{ modifiers: ["cmd"], key: "t" }}
+                shortcut={platformShortcut(["cmd"], "t")}
               />
               <Action.OpenInBrowser
                 title="View CLI Documentation"
                 url={PROTON_PASS_CLI_DOCS}
                 icon={Icon.Globe}
-                shortcut={{ modifiers: ["cmd"], key: "d" }}
+                shortcut={platformShortcut(["cmd"], "d")}
               />
             </ActionPanel>
           }
@@ -130,7 +131,7 @@ export default function Command() {
               title="View CLI Documentation"
               url={PROTON_PASS_CLI_DOCS}
               icon={Icon.Globe}
-              shortcut={{ modifiers: ["cmd"], key: "d" }}
+              shortcut={platformShortcut(["cmd"], "d")}
             />
           </ActionPanel>
         }

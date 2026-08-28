@@ -5,6 +5,7 @@ import { Item, PassCliError, PassCliErrorType } from "./lib/types";
 import { getItemIcon, getTotpRemainingSeconds, formatTotpCode } from "./lib/utils";
 import { getCachedItems, setCachedItems } from "./lib/cache";
 import { renderErrorView } from "./lib/error-views";
+import { platformShortcut } from "./lib/shortcuts";
 
 interface TotpItem extends Item {
   currentTotp?: string;
@@ -182,7 +183,7 @@ export default function Command() {
                 <Action
                   title="Refresh Codes"
                   icon={Icon.ArrowClockwise}
-                  shortcut={{ modifiers: ["cmd"], key: "r" }}
+                  shortcut={platformShortcut(["cmd"], "r")}
                   onAction={refreshTotpCodes}
                 />
               </ActionPanel>

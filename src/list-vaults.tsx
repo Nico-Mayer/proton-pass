@@ -5,6 +5,7 @@ import { Vault, Item, PassCliError, VaultRole, PROTON_PASS_CLI_DOCS } from "./li
 import { getItemIcon } from "./lib/utils";
 import { getCachedVaults, setCachedVaults, getCachedItemsForVault, setCachedItemsForVault } from "./lib/cache";
 import { openTerminalForLogin } from "./lib/terminal";
+import { platformShortcut } from "./lib/shortcuts";
 
 function VaultItems({ vault, backgroundRefreshEnabled }: { vault: Vault; backgroundRefreshEnabled: boolean }) {
   const [items, setItems] = useState<Item[]>([]);
@@ -68,20 +69,20 @@ function VaultItems({ vault, backgroundRefreshEnabled }: { vault: Vault; backgro
                 <Action.CopyToClipboard
                   title="Copy Title"
                   content={item.title}
-                  shortcut={{ modifiers: ["cmd"], key: "c" }}
+                  shortcut={platformShortcut(["cmd"], "c")}
                 />
                 {item.username && (
                   <Action.CopyToClipboard
                     title="Copy Username"
                     content={item.username}
-                    shortcut={{ modifiers: ["cmd", "shift"], key: "u" }}
+                    shortcut={platformShortcut(["cmd", "shift"], "u")}
                   />
                 )}
                 {item.email && (
                   <Action.CopyToClipboard
                     title="Copy Email"
                     content={item.email}
-                    shortcut={{ modifiers: ["cmd", "shift"], key: "e" }}
+                    shortcut={platformShortcut(["cmd", "shift"], "e")}
                   />
                 )}
               </ActionPanel>
@@ -240,7 +241,7 @@ export default function Command() {
                 title="View CLI Documentation"
                 url={PROTON_PASS_CLI_DOCS}
                 icon={Icon.Globe}
-                shortcut={{ modifiers: ["cmd"], key: "d" }}
+                shortcut={platformShortcut(["cmd"], "d")}
               />
             </ActionPanel>
           }
@@ -356,12 +357,12 @@ export default function Command() {
                 <Action.CopyToClipboard
                   title="Copy Vault Name"
                   content={vault.name}
-                  shortcut={{ modifiers: ["cmd"], key: "c" }}
+                  shortcut={platformShortcut(["cmd"], "c")}
                 />
                 <Action.CopyToClipboard
                   title="Copy Share ID"
                   content={vault.shareId}
-                  shortcut={{ modifiers: ["cmd", "shift"], key: "i" }}
+                  shortcut={platformShortcut(["cmd", "shift"], "i")}
                 />
               </ActionPanel>
             }
