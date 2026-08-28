@@ -1,8 +1,10 @@
 import { List, ActionPanel, Action, Icon, showToast, Toast, Color, getPreferenceValues, open } from "@raycast/api";
 import { useState, useEffect, useRef } from "react";
-import { listVaults, listItems, checkDataAccess, startBrowserLogin, countVaultItems } from "./lib/pass-cli";
-import { Vault, Item, PassCliError, VaultRole, PROTON_PASS_CLI_DOCS } from "./lib/types";
+import { listVaults, listItems, startBrowserLogin, countVaultItems } from "./lib/pass-cli";
+import { Vault, Item, VaultRole } from "./lib/types";
 import { getItemIcon } from "./lib/utils";
+import { useGatedData } from "./lib/use-gated-data";
+import { renderErrorView } from "./lib/error-views";
 import { getCachedVaults, setCachedVaults, getCachedItemsForVault, setCachedItemsForVault } from "./lib/cache";
 import { openTerminalForLogin } from "./lib/terminal";
 import { platformShortcut } from "./lib/shortcuts";
@@ -95,63 +97,34 @@ function VaultItems({ vault, backgroundRefreshEnabled }: { vault: Vault; backgro
 }
 
 export default function Command() {
-  const [vaults, setVaults] = useState<Vault[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<PassCliError | null>(null);
   const preferences = getPreferenceValues<Preferences>();
   const backgroundRefreshEnabled = preferences.enableBackgroundRefresh ?? true;
-  const hasLoadedFromCache = useRef(false);
+
+  const {
+    data: vaults = [],
+    isLoading,
+    error,
+    load: loadVaults,
+    setData: setVaults,
+  } = useGatedData<Vault[]>({
+    loadCached: async () => (await getCachedVaults()) ?? undefined,
+    loadFresh: listVaults,
+    saveCache: setCachedVaults,
+    backgroundRefreshEnabled,
+    notAuthenticatedMessage: "Not authenticated. Please log in to Proton Pass.",
+  });
 
   useEffect(() => {
-    loadVaults();
+    loadVaults().then(() => fillItemCounts());
   }, []);
 
-  async function loadVaults() {
-    setError(null);
-
-    const cachedVaults = await getCachedVaults();
-    if (cachedVaults && !hasLoadedFromCache.current) {
-      setVaults(cachedVaults);
-      setIsLoading(false);
-      hasLoadedFromCache.current = true;
-
-      if (!backgroundRefreshEnabled) {
-        return;
-      }
-    }
-
-    try {
-      const isAuth = await checkDataAccess();
-      if (!isAuth) {
-        setError(new PassCliError("Not authenticated. Please log in to Proton Pass.", "not_authenticated"));
-        setIsLoading(false);
-        return;
-      }
-
-      const freshVaults = await listVaults();
-      setVaults(freshVaults);
-      await setCachedVaults(freshVaults);
-      void fillItemCounts(freshVaults);
-    } catch (err: unknown) {
-      if (!hasLoadedFromCache.current) {
-        if (err instanceof PassCliError) {
-          setError(err);
-        } else {
-          const message = err instanceof Error ? err.message : "An unknown error occurred";
-          setError(new PassCliError(message, "unknown"));
-        }
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
   // One CLI call per vault, so fill counts in after the list is on screen.
-  async function fillItemCounts(loaded: Vault[]) {
-    for (const vault of loaded) {
+  async function fillItemCounts() {
+    const loaded = await getCachedVaults();
+    for (const vault of loaded ?? []) {
       try {
         const itemCount = await countVaultItems(vault.shareId);
-        setVaults((current) => current.map((v) => (v.shareId === vault.shareId ? { ...v, itemCount } : v)));
+        setVaults((current) => (current ?? []).map((v) => (v.shareId === vault.shareId ? { ...v, itemCount } : v)));
       } catch {
         // A missing count is cosmetic.
       }
@@ -215,134 +188,20 @@ export default function Command() {
     }
   }
 
-  if (error?.type === "not_installed") {
-    return (
-      <List>
-        <List.EmptyView
-          icon={Icon.XMarkCircle}
-          title="Proton Pass CLI Not Installed"
-          description="You need to install the Proton Pass CLI to use this extension. Click below to learn how to install it."
-          actions={
-            <ActionPanel>
-              <Action.OpenInBrowser title="Open Installation Guide" url={PROTON_PASS_CLI_DOCS} icon={Icon.Globe} />
-            </ActionPanel>
-          }
-        />
-      </List>
-    );
-  }
-
-  if (error?.type === "not_authenticated") {
-    return (
-      <List>
-        <List.EmptyView
-          icon={Icon.Lock}
-          title="Not Logged In"
-          description="Use browser login (default pass-cli flow). Terminal login remains available as a fallback."
-          actions={
-            <ActionPanel>
-              <Action title="Login with Browser" icon={Icon.Globe} onAction={handleBrowserLogin} />
-              <Action title="Open Terminal Login (Fallback)" icon={Icon.Terminal} onAction={openTerminalForLogin} />
-              <Action.OpenInBrowser
-                title="View CLI Documentation"
-                url={PROTON_PASS_CLI_DOCS}
-                icon={Icon.Globe}
-                shortcut={platformShortcut(["cmd"], "d")}
-              />
-            </ActionPanel>
-          }
-        />
-      </List>
-    );
-  }
-
-  if (error?.type === "database_error") {
-    return (
-      <List>
-        <List.EmptyView
-          icon={Icon.HardDrive}
-          title="Local Database Unreadable"
-          description="pass-cli could not open its local database. Run pass-cli logout --force to reset local state, then log in again."
-          actions={
-            <ActionPanel>
-              <Action title="Retry" icon={Icon.ArrowClockwise} onAction={loadVaults} />
-              <Action.OpenInBrowser title="View Documentation" url={PROTON_PASS_CLI_DOCS} icon={Icon.Globe} />
-            </ActionPanel>
-          }
-        />
-      </List>
-    );
-  }
-
-  if (error?.type === "keyring_error") {
-    return (
-      <List>
-        <List.EmptyView
-          icon={Icon.Key}
-          title="Keyring Access Failed"
-          description="pass-cli could not access secure key storage. Try: pass-cli logout --force, then set PROTON_PASS_KEY_PROVIDER=fs and login again."
-          actions={
-            <ActionPanel>
-              <Action title="Retry" icon={Icon.ArrowClockwise} onAction={loadVaults} />
-              <Action.OpenInBrowser title="View Documentation" url={PROTON_PASS_CLI_DOCS} icon={Icon.Globe} />
-            </ActionPanel>
-          }
-        />
-      </List>
-    );
-  }
-
-  if (error?.type === "network_error") {
-    return (
-      <List>
-        <List.EmptyView
-          icon={Icon.Wifi}
-          title="Network Error"
-          description="Check your internet connection and try again"
-          actions={
-            <ActionPanel>
-              <Action title="Retry" icon={Icon.ArrowClockwise} onAction={loadVaults} />
-            </ActionPanel>
-          }
-        />
-      </List>
-    );
-  }
-
-  if (error?.type === "timeout") {
-    return (
-      <List>
-        <List.EmptyView
-          icon={Icon.Clock}
-          title="Request Timed Out"
-          description="pass-cli took too long to respond. Please try again."
-          actions={
-            <ActionPanel>
-              <Action title="Retry" icon={Icon.ArrowClockwise} onAction={loadVaults} />
-            </ActionPanel>
-          }
-        />
-      </List>
-    );
-  }
-
-  if (error) {
-    return (
-      <List>
-        <List.EmptyView
-          icon={Icon.ExclamationMark}
-          title="Error Loading Vaults"
-          description={error.message}
-          actions={
-            <ActionPanel>
-              <Action title="Retry" icon={Icon.ArrowClockwise} onAction={loadVaults} />
-              <Action.OpenInBrowser title="View Documentation" url={PROTON_PASS_CLI_DOCS} icon={Icon.Globe} />
-            </ActionPanel>
-          }
-        />
-      </List>
-    );
-  }
+  // The login actions are what kept this command rendering errors inline. They
+  // ride along as extraActions so the shared view can own the rest.
+  const errorView = renderErrorView(
+    error?.type ?? null,
+    loadVaults,
+    "Load Vaults",
+    error?.type === "not_authenticated" ? (
+      <>
+        <Action title="Login with Browser" icon={Icon.Globe} onAction={handleBrowserLogin} />
+        <Action title="Open Terminal Login (Fallback)" icon={Icon.Terminal} onAction={openTerminalForLogin} />
+      </>
+    ) : undefined,
+  );
+  if (errorView) return errorView;
 
   return (
     <List isLoading={isLoading} searchBarPlaceholder="Search vaults...">

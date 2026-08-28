@@ -27,6 +27,10 @@ interface ErrorViewProps {
   errorType: PassCliErrorType;
   onRetry?: () => void;
   contextTitle?: string;
+  // Rendered ahead of Retry, so a command can offer a way out that is specific
+  // to it — List Vaults puts its login actions here. Without this the shared
+  // view could not replace that command's inline one without dropping them.
+  extraActions?: JSX.Element;
 }
 
 interface ErrorConfig {
@@ -101,7 +105,7 @@ function getErrorConfig(errorType: PassCliErrorType, contextTitle?: string): Err
   }
 }
 
-export function ErrorListView({ errorType, onRetry, contextTitle }: ErrorViewProps) {
+export function ErrorListView({ errorType, onRetry, contextTitle, extraActions }: ErrorViewProps) {
   const config = getErrorConfig(errorType, contextTitle);
 
   return (
@@ -112,6 +116,7 @@ export function ErrorListView({ errorType, onRetry, contextTitle }: ErrorViewPro
         description={config.description}
         actions={
           <ActionPanel>
+            {extraActions}
             {config.showRetry && onRetry && <Action title="Retry" icon={Icon.ArrowClockwise} onAction={onRetry} />}
             {config.showDocsLink && (
               <Action.OpenInBrowser title="View Documentation" url={PROTON_PASS_CLI_DOCS} icon={Icon.Globe} />
@@ -128,7 +133,10 @@ export function renderErrorView(
   errorType: PassCliErrorType | null,
   onRetry?: () => void,
   contextTitle?: string,
+  extraActions?: JSX.Element,
 ): JSX.Element | null {
   if (!errorType) return null;
-  return <ErrorListView errorType={errorType} onRetry={onRetry} contextTitle={contextTitle} />;
+  return (
+    <ErrorListView errorType={errorType} onRetry={onRetry} contextTitle={contextTitle} extraActions={extraActions} />
+  );
 }
