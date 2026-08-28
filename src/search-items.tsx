@@ -11,13 +11,14 @@ import {
   BrowserExtension,
   environment,
 } from "@raycast/api";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { usePromise } from "@raycast/utils";
-import { listItems, listVaults, getItem, getTotp, checkDataAccess } from "./lib/pass-cli";
-import { Item, ItemDetail as ItemDetailType, PassCliError, PassCliErrorType, Vault } from "./lib/types";
+import { listItems, listVaults, getItem, getTotp } from "./lib/pass-cli";
+import { Item, ItemDetail as ItemDetailType, Vault } from "./lib/types";
 import { getItemIcon, formatItemSubtitle, maskPassword } from "./lib/utils";
 import { getCachedItems, setCachedItems, getCachedVaults, setCachedVaults } from "./lib/cache";
 import { renderErrorView } from "./lib/error-views";
+import { useGatedData } from "./lib/use-gated-data";
 import { platformShortcut } from "./lib/shortcuts";
 
 function escapeMarkdown(value: string): string {
@@ -281,15 +282,11 @@ function VaultDropdown({ vaults, onVaultChange }: { vaults: Vault[]; onVaultChan
 }
 
 export default function Command() {
-  const [items, setItems] = useState<Item[]>([]);
-  const [vaults, setVaults] = useState<Vault[]>([]);
   const [selectedVaultId, setSelectedVaultId] = useState<string>(ALL_VAULTS_VALUE);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<{ type: PassCliErrorType; message?: string } | null>(null);
+
   const preferences = getPreferenceValues<Preferences>();
   const backgroundRefreshEnabled = preferences.enableBackgroundRefresh ?? true;
   const webIntegrationEnabled = preferences.enableWebIntegration ?? true;
-  const hasLoadedFromCache = useRef(false);
   const { data: activeOrigin } = usePromise(
     async (isWebIntegrationEnabled: boolean) => {
       if (!isWebIntegrationEnabled) return undefined;
@@ -309,47 +306,30 @@ export default function Command() {
     loadItems();
   }, []);
 
-  async function loadItems() {
-    setError(null);
-
-    const [cachedItems, cachedVaults] = await Promise.all([getCachedItems(), getCachedVaults()]);
-    if (cachedItems && cachedVaults && !hasLoadedFromCache.current) {
-      setItems(cachedItems);
-      setVaults(cachedVaults);
-      setIsLoading(false);
-      hasLoadedFromCache.current = true;
-
-      if (!backgroundRefreshEnabled) {
-        return;
-      }
-    }
-
-    try {
-      const isAuth = await checkDataAccess();
-      if (!isAuth) {
-        setError({ type: "not_authenticated" });
-        setIsLoading(false);
-        return;
-      }
-
-      const [freshItems, freshVaults] = await Promise.all([listItems(), listVaults()]);
-      setItems(freshItems);
-      setVaults(freshVaults);
-
-      await Promise.all([setCachedItems(freshItems), setCachedVaults(freshVaults)]);
-    } catch (err: unknown) {
-      if (!hasLoadedFromCache.current) {
-        if (err instanceof PassCliError) {
-          setError({ type: err.type, message: err.message });
-        } else {
-          const message = err instanceof Error ? err.message : "An unknown error occurred";
-          setError({ type: "unknown", message });
-        }
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }
+  const {
+    data,
+    isLoading,
+    error,
+    load: loadItems,
+  } = useGatedData<{ items: Item[]; vaults: Vault[] }>({
+    loadCached: async () => {
+      const [cachedItems, cachedVaults] = await Promise.all([getCachedItems(), getCachedVaults()]);
+      return cachedItems && cachedVaults ? { items: cachedItems, vaults: cachedVaults } : undefined;
+    },
+    loadFresh: async () => {
+      // listItems() would otherwise fetch the vault list again internally.
+      const vaults = await listVaults();
+      const items = await listItems(undefined, vaults);
+      return { items, vaults };
+    },
+    saveCache: async ({ items, vaults }) => {
+      await Promise.all([setCachedItems(items), setCachedVaults(vaults)]);
+    },
+    backgroundRefreshEnabled,
+    notAuthenticatedMessage: "Not authenticated. Please log in to Proton Pass.",
+  });
+  const items = data?.items ?? [];
+  const vaults = data?.vaults ?? [];
 
   const filteredItems =
     selectedVaultId === ALL_VAULTS_VALUE ? items : items.filter((item) => item.shareId === selectedVaultId);

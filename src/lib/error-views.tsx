@@ -27,6 +27,8 @@ interface ErrorViewProps {
   errorType: PassCliErrorType;
   onRetry?: () => void;
   contextTitle?: string;
+  // Rendered ahead of Retry; List Vaults puts its login actions here.
+  extraActions?: JSX.Element;
 }
 
 interface ErrorConfig {
@@ -55,6 +57,15 @@ function getErrorConfig(errorType: PassCliErrorType, contextTitle?: string): Err
         description: "Run 'pass-cli login' (web login) to authenticate",
         showDocsLink: true,
         showRetry: false,
+      };
+    case "database_error":
+      return {
+        icon: Icon.HardDrive,
+        title: "Local Database Unreadable",
+        description:
+          "pass-cli could not open its local database. Run pass-cli logout --force to reset local state, then log in again.",
+        showDocsLink: true,
+        showRetry: true,
       };
     case "keyring_error":
       return {
@@ -92,7 +103,7 @@ function getErrorConfig(errorType: PassCliErrorType, contextTitle?: string): Err
   }
 }
 
-export function ErrorListView({ errorType, onRetry, contextTitle }: ErrorViewProps) {
+export function ErrorListView({ errorType, onRetry, contextTitle, extraActions }: ErrorViewProps) {
   const config = getErrorConfig(errorType, contextTitle);
 
   return (
@@ -103,6 +114,7 @@ export function ErrorListView({ errorType, onRetry, contextTitle }: ErrorViewPro
         description={config.description}
         actions={
           <ActionPanel>
+            {extraActions}
             {config.showRetry && onRetry && <Action title="Retry" icon={Icon.ArrowClockwise} onAction={onRetry} />}
             {config.showDocsLink && (
               <Action.OpenInBrowser title="View Documentation" url={PROTON_PASS_CLI_DOCS} icon={Icon.Globe} />
@@ -119,7 +131,10 @@ export function renderErrorView(
   errorType: PassCliErrorType | null,
   onRetry?: () => void,
   contextTitle?: string,
+  extraActions?: JSX.Element,
 ): JSX.Element | null {
   if (!errorType) return null;
-  return <ErrorListView errorType={errorType} onRetry={onRetry} contextTitle={contextTitle} />;
+  return (
+    <ErrorListView errorType={errorType} onRetry={onRetry} contextTitle={contextTitle} extraActions={extraActions} />
+  );
 }

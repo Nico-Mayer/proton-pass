@@ -118,6 +118,7 @@ export function normalizeItem(raw: unknown, vaultNameOverride?: string, vaultSha
     username,
     email,
     hasTotp,
+    totpUri,
   };
 }
 

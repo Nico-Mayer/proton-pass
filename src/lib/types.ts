@@ -24,6 +24,9 @@ export interface Item {
   username?: string;
   email?: string;
   hasTotp: boolean;
+  // The TOTP shared secret. In memory only — cache writes strip it, so it is
+  // never stored at rest. See stripSecrets in cache.ts.
+  totpUri?: string;
 }
 
 export interface CustomField {
@@ -61,6 +64,8 @@ export type PassCliErrorType =
   | "not_authenticated"
   | "network_error"
   | "keyring_error"
+  // Distinct from keyring_error: same generic wrapper, different remedy.
+  | "database_error"
   | "timeout"
   | "invalid_output"
   // Login-flow only; `timeout` keeps its meaning for short CLI calls.

@@ -1,10 +1,12 @@
 import { List, ActionPanel, Action, Icon, showToast, Toast, Clipboard, Color, getPreferenceValues } from "@raycast/api";
 import { useState, useEffect, useRef } from "react";
-import { listItems, getTotp, checkDataAccess } from "./lib/pass-cli";
-import { Item, PassCliError, PassCliErrorType } from "./lib/types";
+import { listItems, getTotp } from "./lib/pass-cli";
+import { Item } from "./lib/types";
 import { getItemIcon, getTotpRemainingSeconds, formatTotpCode } from "./lib/utils";
 import { getCachedItems, setCachedItems } from "./lib/cache";
 import { renderErrorView } from "./lib/error-views";
+import { useGatedData } from "./lib/use-gated-data";
+import { totpFromUri } from "./lib/totp";
 import { platformShortcut } from "./lib/shortcuts";
 
 interface TotpItem extends Item {
@@ -17,18 +19,35 @@ function getTotpTimeStep(): number {
 
 export default function Command() {
   const preferences = getPreferenceValues();
-  const [items, setItems] = useState<TotpItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(getTotpRemainingSeconds());
-  const [error, setError] = useState<PassCliErrorType | null>(null);
+
+  const {
+    data: items = [],
+    isLoading,
+    error,
+    load: loadTotpItems,
+    setData: setItems,
+  } = useGatedData<Item[], TotpItem[]>({
+    loadCached: async () => (await getCachedItems()) ?? undefined,
+    loadFresh: () => listItems(),
+    saveCache: setCachedItems,
+    // Deliberately cheap: refreshTotpCodes fills the codes in as a second stage,
+    // so the list appears immediately with placeholders.
+    transform: async (all) => all.filter((item) => item.hasTotp).map((item) => ({ ...item, currentTotp: undefined })),
+    notAuthenticatedMessage: "Not authenticated. Please log in to Proton Pass.",
+  });
   const intervalRef = useRef<NodeJS.Timeout | undefined>(undefined);
   const itemsRef = useRef<TotpItem[]>([]);
   const currentTimeStepRef = useRef<number>(getTotpTimeStep());
   const isRefreshingRef = useRef(false);
 
   useEffect(() => {
-    loadTotpItems();
+    itemsRef.current = items;
+  }, [items]);
+
+  useEffect(() => {
+    loadTotpItems().then(refreshTotpCodes);
 
     intervalRef.current = setInterval(() => {
       const now = Math.floor(Date.now() / 1000);
@@ -46,74 +65,6 @@ export default function Command() {
     };
   }, []);
 
-  async function loadTotpItems() {
-    setError(null);
-
-    const cachedItems = await getCachedItems();
-    if (cachedItems) {
-      const cachedTotpItems = cachedItems.filter((item) => item.hasTotp);
-      if (cachedTotpItems.length > 0) {
-        const itemsWithPlaceholder = cachedTotpItems.map((item) => ({
-          ...item,
-          currentTotp: undefined,
-        }));
-        setItems(itemsWithPlaceholder);
-        itemsRef.current = itemsWithPlaceholder;
-        setIsLoading(false);
-
-        const itemsWithTotp = await Promise.all(
-          cachedTotpItems.map(async (item) => {
-            try {
-              const totp = await getTotp(item.shareId, item.itemId);
-              return { ...item, currentTotp: totp };
-            } catch {
-              return { ...item, currentTotp: undefined };
-            }
-          }),
-        );
-        setItems(itemsWithTotp);
-        itemsRef.current = itemsWithTotp;
-      }
-    }
-
-    try {
-      const isAuth = await checkDataAccess();
-      if (!isAuth) {
-        setError("not_authenticated");
-        setIsLoading(false);
-        return;
-      }
-
-      const freshItems = await listItems();
-      await setCachedItems(freshItems);
-
-      const totpItems = freshItems.filter((item) => item.hasTotp);
-      const itemsWithTotp = await Promise.all(
-        totpItems.map(async (item) => {
-          try {
-            const totp = await getTotp(item.shareId, item.itemId);
-            return { ...item, currentTotp: totp };
-          } catch {
-            return { ...item, currentTotp: undefined };
-          }
-        }),
-      );
-
-      setItems(itemsWithTotp);
-      itemsRef.current = itemsWithTotp;
-    } catch (e: unknown) {
-      if (!cachedItems) {
-        if (e instanceof PassCliError) {
-          setError(e.type);
-        } else {
-          setError("unknown");
-        }
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
   async function refreshTotpCodes() {
     if (isRefreshingRef.current) return;
 
@@ -121,11 +72,21 @@ export default function Command() {
     setIsRefreshing(true);
     try {
       const currentItems = itemsRef.current;
+      const now = Math.floor(Date.now() / 1000);
       const updatedItems = await Promise.all(
         currentItems.map(async (item) => {
+          // The listing already carried the secret, so computing the code costs
+          // nothing. Falling back to the CLI covers items restored from cache,
+          // which deliberately does not keep the secret.
+          if (item.totpUri) {
+            try {
+              return { ...item, currentTotp: totpFromUri(item.totpUri, now) };
+            } catch {
+              // Fall through to the CLI rather than dropping the code.
+            }
+          }
           try {
-            const totp = await getTotp(item.shareId, item.itemId);
-            return { ...item, currentTotp: totp };
+            return { ...item, currentTotp: await getTotp(item.shareId, item.itemId) };
           } catch {
             return item;
           }
@@ -139,7 +100,7 @@ export default function Command() {
     }
   }
 
-  const errorView = renderErrorView(error, loadTotpItems, "Load TOTP Items");
+  const errorView = renderErrorView(error?.type ?? null, loadTotpItems, "Load TOTP Items");
   if (errorView) return errorView;
 
   async function copyTotp(totp: string, title: string) {

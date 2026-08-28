@@ -35,11 +35,20 @@ async function setCache<T>(key: string, data: T): Promise<void> {
 }
 
 export const getCachedItems = () => getCache<Item[]>(ITEMS_CACHE_KEY);
-export const setCachedItems = (items: Item[]) => setCache(ITEMS_CACHE_KEY, items);
+// TOTP secrets are held in memory for the lifetime of a command and must not
+// reach disk, so they are dropped on the way into the cache.
+const stripSecrets = (items: Item[]): Item[] =>
+  items.map((item) => {
+    const copy = { ...item };
+    delete copy.totpUri;
+    return copy;
+  });
+
+export const setCachedItems = (items: Item[]) => setCache(ITEMS_CACHE_KEY, stripSecrets(items));
 
 export const getCachedItemsForVault = (shareId: string) => getCache<Item[]>(`${ITEMS_CACHE_KEY}_${shareId}`);
 export const setCachedItemsForVault = (shareId: string, items: Item[]) =>
-  setCache(`${ITEMS_CACHE_KEY}_${shareId}`, items);
+  setCache(`${ITEMS_CACHE_KEY}_${shareId}`, stripSecrets(items));
 
 export const getCachedVaults = () => getCache<Vault[]>(VAULTS_CACHE_KEY);
 export const setCachedVaults = (vaults: Vault[]) => setCache(VAULTS_CACHE_KEY, vaults);

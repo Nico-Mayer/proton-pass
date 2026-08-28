@@ -1,4 +1,4 @@
-import { environment, showToast, Toast } from "@raycast/api";
+import { environment, showToast, Toast, getPreferenceValues } from "@raycast/api";
 import path from "path";
 import fs from "fs";
 import afs from "fs/promises";
@@ -11,6 +11,41 @@ import { isMacOS, isWindows } from "./platform";
 const execFileAsync = promisify(execFile);
 
 const CLI_VERSION = "2.3.3";
+const DEFAULT_CLI_COMMAND = "pass-cli";
+
+type CliPathPreferenceValues = { cliPath?: string };
+
+// The only way to obtain a CLI path.
+//
+// Returns an UNQUOTED path: most callers pass it to execFile, which takes argv
+// and must not receive a quoted string. Shell quoting belongs to terminal.ts.
+export async function resolveCliPath(): Promise<string> {
+  const configured = normalizeConfiguredCliPath(getPreferenceValues<CliPathPreferenceValues>().cliPath);
+  // Only the configured value is user input, so only it is validated.
+  return configured ? validateCliPath(configured) : ensureCli();
+}
+
+// The bare command name counts as unconfigured: it resolves only if pass-cli is
+// on PATH, which it is not when the extension provisioned it.
+function normalizeConfiguredCliPath(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let trimmed = value.trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  if (trimmed.length === 0 || trimmed === DEFAULT_CLI_COMMAND) return undefined;
+  return trimmed;
+}
+
+function validateCliPath(cliPath: string): string {
+  for (let i = 0; i < cliPath.length; i++) {
+    const code = cliPath.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      throw new Error("CLI path contains invalid control characters. Please check your CLI Path preference.");
+    }
+  }
+  return cliPath;
+}
 
 interface CliPlatformInfo {
   filename: string;

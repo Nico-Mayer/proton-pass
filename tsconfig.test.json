@@ -13,6 +13,10 @@
     "src/lib/pass-cli-normalize.ts",
     "src/lib/types.ts",
     "src/lib/login-url.test.ts",
-    "src/lib/login-url.ts"
+    "src/lib/login-url.ts",
+    "src/lib/cli-errors.test.ts",
+    "src/lib/cli-errors.ts",
+    "src/lib/totp.test.ts",
+    "src/lib/totp.ts"
   ]
 }
