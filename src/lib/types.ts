@@ -24,6 +24,9 @@ export interface Item {
   username?: string;
   email?: string;
   hasTotp: boolean;
+  // The TOTP shared secret. In memory only — cache writes strip it, so it is
+  // never stored at rest. See stripSecrets in cache.ts.
+  totpUri?: string;
 }
 
 export interface CustomField {

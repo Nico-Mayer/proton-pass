@@ -132,7 +132,7 @@
     "dev:mock": "PROTON_PASS_MOCK=1 ray develop",
     "fix-lint": "ray lint --fix",
     "lint": "ray lint",
-    "test": "rm -rf .test-build && tsc -p tsconfig.test.json && node --test .test-build/src/lib/pass-cli-normalize.test.js .test-build/src/lib/login-url.test.js .test-build/src/lib/cli-errors.test.js",
+    "test": "rm -rf .test-build && tsc -p tsconfig.test.json && node --test .test-build/src/lib/pass-cli-normalize.test.js .test-build/src/lib/login-url.test.js .test-build/src/lib/cli-errors.test.js .test-build/src/lib/totp.test.js",
     "prepublishOnly": "echo \"\\n\\nIt seems like you are trying to publish the Raycast extension to npm.\\n\\nIf you did intend to publish it to npm, remove the \\`prepublishOnly\\` script and rerun \\`npm publish\\` again.\\nIf you wanted to publish it to the Raycast Store instead, use \\`npm run publish\\` instead.\\n\\n\" && exit 1",
     "publish": "npx @raycast/api@latest publish"
   }

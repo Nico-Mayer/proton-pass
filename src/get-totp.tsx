@@ -6,6 +6,7 @@ import { getItemIcon, getTotpRemainingSeconds, formatTotpCode } from "./lib/util
 import { getCachedItems, setCachedItems } from "./lib/cache";
 import { renderErrorView } from "./lib/error-views";
 import { useGatedData } from "./lib/use-gated-data";
+import { totpFromUri } from "./lib/totp";
 import { platformShortcut } from "./lib/shortcuts";
 
 interface TotpItem extends Item {
@@ -71,11 +72,21 @@ export default function Command() {
     setIsRefreshing(true);
     try {
       const currentItems = itemsRef.current;
+      const now = Math.floor(Date.now() / 1000);
       const updatedItems = await Promise.all(
         currentItems.map(async (item) => {
+          // The listing already carried the secret, so computing the code costs
+          // nothing. Falling back to the CLI covers items restored from cache,
+          // which deliberately does not keep the secret.
+          if (item.totpUri) {
+            try {
+              return { ...item, currentTotp: totpFromUri(item.totpUri, now) };
+            } catch {
+              // Fall through to the CLI rather than dropping the code.
+            }
+          }
           try {
-            const totp = await getTotp(item.shareId, item.itemId);
-            return { ...item, currentTotp: totp };
+            return { ...item, currentTotp: await getTotp(item.shareId, item.itemId) };
           } catch {
             return item;
           }
