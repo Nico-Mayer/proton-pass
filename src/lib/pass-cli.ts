@@ -3,11 +3,20 @@ import { execFile } from "child_process";
 import { homedir } from "os";
 import { delimiter } from "path";
 import { promisify } from "util";
-import { Item, ItemDetail, PassCliError, PassCliErrorType, PasswordOptions, PasswordScore, Vault } from "./types";
+import {
+  Item,
+  ItemDetail,
+  PassCliError,
+  PassCliErrorType,
+  PasswordOptions,
+  PasswordScore,
+  Vault,
+  VaultRole,
+} from "./types";
 import { MOCK_VAULTS, MOCK_ITEMS, MOCK_ITEM_DETAILS, MOCK_TOTP_CODES } from "./mock-data";
 import { clearCache } from "./cache";
 import { ensureCli } from "./cli";
-import { normalizeItem, normalizeItemDetail, normalizeVault } from "./pass-cli-normalize";
+import { normalizeItem, normalizeItemDetail, normalizeVault, normalizeVaultRole } from "./pass-cli-normalize";
 
 let mockCacheCleared = false;
 
@@ -237,7 +246,7 @@ export async function checkAuth(): Promise<boolean> {
   }
 
   try {
-    await runCli(["test"]);
+    await runCli(["info", "--output", "json"]);
     return true;
   } catch (error) {
     if (error instanceof PassCliError && error.type === "not_authenticated") {
@@ -261,11 +270,50 @@ export async function listVaults(): Promise<Vault[]> {
     throw new PassCliError("Unexpected vault list output from pass-cli.", "invalid_output");
   }
 
-  return vaultsRaw.map(normalizeVault);
+  // 2.3.3's `vault list` carries no role; `share list` does, keyed by share id.
+  const roles = await listShareRoles();
+  return vaultsRaw.map((raw) => {
+    const vault = normalizeVault(raw);
+    const role = roles.get(vault.shareId);
+    return role ? { ...vault, role } : vault;
+  });
+}
+
+async function listShareRoles(): Promise<Map<string, VaultRole>> {
+  const roles = new Map<string, VaultRole>();
+  try {
+    const output = await runCli(["share", "list", "--output", "json"]);
+    const data = parseJson<unknown>(output, "share list");
+    const sharesRaw = Array.isArray(data) ? data : isRecord(data) ? (data.shares as unknown) : undefined;
+    if (!Array.isArray(sharesRaw)) return roles;
+
+    for (const share of sharesRaw) {
+      if (!isRecord(share)) continue;
+      const id = trimOrUndefined(share.id ?? share.share_id);
+      if (id) roles.set(id, normalizeVaultRole(share.share_role ?? share.role));
+    }
+  } catch {
+    // A missing role is cosmetic.
+  }
+  return roles;
+}
+
+// 2.3.3 reports no item count. One CLI call per vault, so fetch in the background.
+export async function countVaultItems(shareId: string): Promise<number> {
+  return withVaultItemCount(shareId);
+}
+
+async function withVaultItemCount(shareId: string): Promise<number> {
+  if (useMockData()) {
+    return MOCK_ITEMS.filter((item) => item.shareId === shareId).length;
+  }
+  return (await listItemsFromVault(shareId, "")).length;
 }
 
 async function listItemsFromVault(shareId: string, vaultName: string): Promise<Item[]> {
-  const args = ["item", "list", "--share-id", shareId, "--output", "json"];
+  // Without --show-secrets 2.3.3 returns no content, so items lose username,
+  // email, URL and TOTP. Not allowed with agent sessions, which we never open.
+  const args = ["item", "list", "--share-id", shareId, "--output", "json", "--show-secrets"];
 
   const output = await runCli(args);
   const data = parseJson<unknown>(output, "item list");
@@ -335,7 +383,7 @@ function unwrapItemResponse(data: unknown): unknown {
   return data;
 }
 
-export async function getItem(shareId: string, itemId: string): Promise<ItemDetail> {
+export async function getItem(shareId: string, itemId: string, vaultName?: string): Promise<ItemDetail> {
   if (useMockData()) {
     const mockDetail = MOCK_ITEM_DETAILS[itemId];
     if (mockDetail) return mockDetail;
@@ -348,7 +396,9 @@ export async function getItem(shareId: string, itemId: string): Promise<ItemDeta
   const data = parseJson<unknown>(output, "item view");
 
   const rawItem = unwrapItemResponse(data);
-  return normalizeItemDetail(rawItem, undefined, shareId);
+  // `item view` carries no vault name; callers listing items already have it.
+  const resolvedVaultName = vaultName ?? (await listVaults()).find((v) => v.shareId === shareId)?.name;
+  return normalizeItemDetail(rawItem, resolvedVaultName, shareId);
 }
 
 export async function getTotpCodes(shareId: string, itemId: string): Promise<Record<string, string>> {
@@ -396,8 +446,8 @@ export async function generatePassword(options: PasswordOptions): Promise<string
     return (await runCli(args)).trim();
   }
 
-  const args = ["password", "generate", "memorable"];
-  if (options.words !== undefined) args.push("--words", options.words.toString());
+  const args = ["password", "generate", "passphrase"];
+  if (options.words !== undefined) args.push("--count", options.words.toString());
   if (options.separator !== undefined) args.push("--separator", options.separator);
   if (options.capitalize !== undefined) args.push("--capitalize", options.capitalize ? "true" : "false");
   if (options.includeNumbers !== undefined) args.push("--numbers", options.includeNumbers ? "true" : "false");

@@ -9,7 +9,7 @@ import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
 
-const CLI_VERSION = "1.4.1";
+const CLI_VERSION = "2.3.3";
 
 interface CliPlatformInfo {
   filename: string;
@@ -19,11 +19,11 @@ interface CliPlatformInfo {
 const CLI_PLATFORMS: Record<string, CliPlatformInfo> = {
   "darwin-arm64": {
     filename: "pass-cli-macos-aarch64",
-    sha256: "7019050f490d8289c045eca39a6abf3fd480f6bcc3fa7807831241b4ec13d7f1",
+    sha256: "3281587ac9c50ae2f1604ba75e9d1d39b6debb221b65a6cc56f64d626ede3dbc",
   },
   "darwin-x64": {
     filename: "pass-cli-macos-x86_64",
-    sha256: "ceffa547d14af8ea5acf0963f11ef0d60ee0bd37fd7ed34a4c70ef86d82ad035",
+    sha256: "275f6159f63d152ecdd9d4e2969ef515291619005e0d30ab762daee26081621c",
   },
 };
 

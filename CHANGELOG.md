@@ -2,6 +2,7 @@
 
 ## [Improvements] - {PR_MERGE_DATE}
 
+- Update to Raycast API 2.x and Proton Pass CLI 2.3.3
 - Add optional background refresh preference to control cache refresh behavior
 - Add optional web integration to preselect items matching the active browser tab URL
 - Clarify project documentation as independent `proton-pass` implementation
