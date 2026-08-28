@@ -61,6 +61,10 @@ export type PassCliErrorType =
   | "not_authenticated"
   | "network_error"
   | "keyring_error"
+  // The CLI's local encrypted database could not be opened. Distinct from
+  // keyring_error: both arrive wrapped in the same generic client-construction
+  // failure, but only one is fixed by changing key provider.
+  | "database_error"
   | "timeout"
   | "invalid_output"
   // Login-flow only; `timeout` keeps its meaning for short CLI calls.

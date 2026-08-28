@@ -256,6 +256,24 @@ export default function Command() {
     );
   }
 
+  if (error?.type === "database_error") {
+    return (
+      <List>
+        <List.EmptyView
+          icon={Icon.HardDrive}
+          title="Local Database Unreadable"
+          description="pass-cli could not open its local database. Run pass-cli logout --force to reset local state, then log in again."
+          actions={
+            <ActionPanel>
+              <Action title="Retry" icon={Icon.ArrowClockwise} onAction={loadVaults} />
+              <Action.OpenInBrowser title="View Documentation" url={PROTON_PASS_CLI_DOCS} icon={Icon.Globe} />
+            </ActionPanel>
+          }
+        />
+      </List>
+    );
+  }
+
   if (error?.type === "keyring_error") {
     return (
       <List>

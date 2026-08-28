@@ -1,4 +1,4 @@
-import { environment, showToast, Toast } from "@raycast/api";
+import { environment, showToast, Toast, getPreferenceValues } from "@raycast/api";
 import path from "path";
 import fs from "fs";
 import afs from "fs/promises";
@@ -11,6 +11,46 @@ import { isMacOS, isWindows } from "./platform";
 const execFileAsync = promisify(execFile);
 
 const CLI_VERSION = "2.3.3";
+const DEFAULT_CLI_COMMAND = "pass-cli";
+
+type CliPathPreferenceValues = { cliPath?: string };
+
+// The one way to obtain a path to the CLI. Everything that executes it, hands it
+// to a terminal, or installs it goes through here, so there is a single
+// normalization and validation rule rather than one per caller.
+//
+// Returns an UNQUOTED path. Most callers pass it to execFile, which takes an
+// argv array and must not be given a quoted string. Shell quoting is the job of
+// the one caller that builds shell text; see shellQuoteSingle in terminal.ts.
+export async function resolveCliPath(): Promise<string> {
+  const configured = normalizeConfiguredCliPath(getPreferenceValues<CliPathPreferenceValues>().cliPath);
+  // The provisioned path is constructed by the extension, so it needs no
+  // user-input validation — only the configured value does.
+  return configured ? validateCliPath(configured) : ensureCli();
+}
+
+// The bare command name is treated as "not configured": it only resolves when the
+// CLI happens to be on the caller's PATH, which is exactly not the case when the
+// extension provisioned the CLI itself.
+function normalizeConfiguredCliPath(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let trimmed = value.trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  if (trimmed.length === 0 || trimmed === DEFAULT_CLI_COMMAND) return undefined;
+  return trimmed;
+}
+
+function validateCliPath(cliPath: string): string {
+  for (let i = 0; i < cliPath.length; i++) {
+    const code = cliPath.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      throw new Error("CLI path contains invalid control characters. Please check your CLI Path preference.");
+    }
+  }
+  return cliPath;
+}
 
 interface CliPlatformInfo {
   filename: string;

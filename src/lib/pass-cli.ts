@@ -1,24 +1,16 @@
-import { getPreferenceValues, environment } from "@raycast/api";
+import { environment } from "@raycast/api";
 import { execFile, spawn } from "child_process";
 import { homedir } from "os";
 import { delimiter, join } from "path";
 import { promisify } from "util";
-import {
-  Item,
-  ItemDetail,
-  PassCliError,
-  PassCliErrorType,
-  PasswordOptions,
-  PasswordScore,
-  Vault,
-  VaultRole,
-} from "./types";
+import { Item, ItemDetail, PassCliError, PasswordOptions, PasswordScore, Vault, VaultRole } from "./types";
 import { MOCK_VAULTS, MOCK_ITEMS, MOCK_ITEM_DETAILS, MOCK_TOTP_CODES } from "./mock-data";
 import { clearCache } from "./cache";
-import { ensureCli } from "./cli";
+import { resolveCliPath } from "./cli";
 import { isWindows } from "./platform";
 import { normalizeItem, normalizeItemDetail, normalizeVault, normalizeVaultRole } from "./pass-cli-normalize";
 import { findAuthUrl } from "./login-url";
+import { classifyCliError } from "./cli-errors";
 
 let mockCacheCleared = false;
 
@@ -30,8 +22,6 @@ let mockCacheCleared = false;
 // build from being talked into serving sample data by an environment variable it
 // happened to inherit from the user's shell.
 const USE_MOCK_DATA = environment.isDevelopment && process.env.PROTON_PASS_MOCK === "1";
-const DEFAULT_CLI_COMMAND = "pass-cli";
-type CliPathPreferenceValues = { cliPath?: string };
 
 function useMockData(): boolean {
   return USE_MOCK_DATA;
@@ -60,14 +50,6 @@ function trimOrUndefined(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function stripSurroundingQuotes(value: string): string {
-  const trimmed = value.trim();
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -92,61 +74,11 @@ function getEnhancedPath(): string {
   return [...additionalPaths, currentPath].filter((p) => p.length > 0).join(delimiter);
 }
 
-function getConfiguredCliPath(): string | undefined {
-  const preferences = getPreferenceValues<CliPathPreferenceValues>();
-  const configured = trimOrUndefined(preferences.cliPath);
-  if (!configured || configured === DEFAULT_CLI_COMMAND) {
-    return undefined;
-  }
-  return stripSurroundingQuotes(configured);
-}
-
-async function getCliPathAsync(): Promise<string> {
-  // Check if user configured a custom path
-  const configured = getConfiguredCliPath();
-  if (configured) {
-    return configured;
-  }
-
-  // Ensure CLI is installed (auto-download if needed)
-  return ensureCli();
-}
-
 function createExecEnv(): NodeJS.ProcessEnv {
   return {
     ...process.env,
     PATH: getEnhancedPath(),
   };
-}
-
-function classifyCliError(text: string): PassCliErrorType {
-  const normalized = text.toLowerCase();
-
-  if (normalized.includes("cannot get the encryption key") || normalized.includes("error creating client features")) {
-    return "keyring_error";
-  }
-
-  if (
-    normalized.includes("requires an authenticated client") ||
-    normalized.includes("not authenticated") ||
-    normalized.includes("login required") ||
-    normalized.includes("please login") ||
-    normalized.includes("not logged in")
-  ) {
-    return "not_authenticated";
-  }
-
-  if (
-    normalized.includes("network") ||
-    normalized.includes("timeout") ||
-    normalized.includes("timed out") ||
-    normalized.includes("connection") ||
-    normalized.includes("dns")
-  ) {
-    return "network_error";
-  }
-
-  return "unknown";
 }
 
 async function execPassCli(
@@ -166,7 +98,7 @@ async function execPassCli(
 }
 
 async function runCli(args: string[]): Promise<string> {
-  const cliPath = await getCliPathAsync();
+  const cliPath = await resolveCliPath();
   const env = createExecEnv();
 
   try {
@@ -199,6 +131,13 @@ function normalizeCliExecutionError(error: unknown, cliPath: string, timeoutMess
     .filter((s) => s.length > 0)
     .join("\n");
   const type = classifyCliError(combined);
+
+  if (type === "database_error") {
+    return new PassCliError(
+      "pass-cli could not open its local database. Run pass-cli logout --force to reset local state, then log in again.",
+      "database_error",
+    );
+  }
 
   if (type === "keyring_error") {
     return new PassCliError(
@@ -236,7 +175,7 @@ export interface BrowserLoginHandle {
 // spawn, not execFile: `login` prints the URL before it exits, and execFile
 // resolves only on exit.
 export async function startBrowserLogin(): Promise<BrowserLoginHandle> {
-  const cliPath = await getCliPathAsync();
+  const cliPath = await resolveCliPath();
   const child = spawn(cliPath, ["login"], { env: createExecEnv() });
 
   let urlCallback: ((url: string) => void) | undefined;

@@ -1,44 +1,18 @@
-import { showToast, Toast, getPreferenceValues } from "@raycast/api";
+import { showToast, Toast } from "@raycast/api";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { isMacOS, isWindows } from "./platform";
-import { ensureCli } from "./cli";
+import { resolveCliPath } from "./cli";
 
 const execFileAsync = promisify(execFile);
 
 const CLI_PATH_ENV_VAR = "PASS_CLI_PATH";
-const DEFAULT_CLI_COMMAND = "pass-cli";
 
 // The CLI path reaches PowerShell through the environment instead of the script
 // text, so no part of it is ever parsed as PowerShell and the script below stays
 // constant. The launched shell keeps its window open with -NoExit so a failed
 // login stays readable instead of flashing shut.
 const WINDOWS_LOGIN_SCRIPT = `Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoExit','-NoProfile','-Command','& $env:${CLI_PATH_ENV_VAR} login'`;
-
-// An explicit preference wins, otherwise the provisioned CLI. The bare command
-// name would not resolve: pass-cli is usually not on PATH.
-async function resolveCliPath(): Promise<string> {
-  const preferences = getPreferenceValues<{ cliPath?: string }>();
-  const configured = preferences.cliPath?.trim();
-  if (configured && configured !== DEFAULT_CLI_COMMAND) {
-    return configured;
-  }
-  return ensureCli();
-}
-
-function validateCliPath(cliPath: string): string {
-  if (cliPath.trim().length === 0) {
-    throw new Error("CLI path cannot be empty. Please check your CLI Path preference.");
-  }
-
-  for (let i = 0; i < cliPath.length; i++) {
-    const code = cliPath.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      throw new Error("CLI path contains invalid control characters. Please check your CLI Path preference.");
-    }
-  }
-  return cliPath;
-}
 
 export function escapeAppleScriptString(str: string): string {
   return str.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -76,7 +50,7 @@ export async function openTerminalForLogin(): Promise<void> {
   }
 
   try {
-    const cliPath = validateCliPath(await resolveCliPath());
+    const cliPath = await resolveCliPath();
 
     if (isWindows) {
       await openWindowsLoginTerminal(cliPath);
