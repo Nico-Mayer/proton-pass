@@ -268,6 +268,13 @@ export async function checkAuth(): Promise<boolean> {
   }
 }
 
+// Never mocked, like checkAuth: a simulated logout would report a live session
+// as ended. Always --force — plain `logout` builds the CLI client first, so it
+// fails on the unreadable database this is the remedy for.
+export async function logout(): Promise<void> {
+  await runCli(["logout", "--force"]);
+}
+
 // Gate for the data commands, which render mock data without a real session.
 // The login command uses checkAuth() directly instead.
 export async function checkDataAccess(): Promise<boolean> {

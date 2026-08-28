@@ -49,6 +49,14 @@
       "subtitle": "Proton Pass",
       "description": "Check authentication status and login",
       "mode": "view"
+    },
+    {
+      "name": "logout",
+      "title": "Log Out",
+      "subtitle": "Proton Pass",
+      "description": "Log out of Proton Pass and reset the CLI's local session and database",
+      "mode": "view",
+      "disabledByDefault": true
     }
   ],
   "preferences": [
