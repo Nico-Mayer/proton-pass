@@ -1,6 +1,6 @@
-import { List, ActionPanel, Action, Icon, showToast, Toast, Color, getPreferenceValues } from "@raycast/api";
+import { List, ActionPanel, Action, Icon, showToast, Toast, Color, getPreferenceValues, open } from "@raycast/api";
 import { useState, useEffect, useRef } from "react";
-import { listVaults, listItems, checkDataAccess, loginWithBrowser, countVaultItems } from "./lib/pass-cli";
+import { listVaults, listItems, checkDataAccess, startBrowserLogin, countVaultItems } from "./lib/pass-cli";
 import { Vault, Item, PassCliError, VaultRole, PROTON_PASS_CLI_DOCS } from "./lib/types";
 import { getItemIcon } from "./lib/utils";
 import { getCachedVaults, setCachedVaults, getCachedItemsForVault, setCachedItemsForVault } from "./lib/cache";
@@ -166,7 +166,13 @@ export default function Command() {
     });
 
     try {
-      await loginWithBrowser();
+      const login = await startBrowserLogin();
+      // No waiting state here, so open the URL and wait for the attempt.
+      login.onUrl(async (url) => {
+        toast.message = "Complete authentication in your browser";
+        await open(url);
+      });
+      await login.completed;
       toast.style = Toast.Style.Success;
       toast.title = "Logged in";
       toast.message = "Reloading vaults";

@@ -57,7 +57,16 @@ export interface PasswordScore {
 }
 
 export type PassCliErrorType =
-  "not_installed" | "not_authenticated" | "network_error" | "keyring_error" | "timeout" | "invalid_output" | "unknown";
+  | "not_installed"
+  | "not_authenticated"
+  | "network_error"
+  | "keyring_error"
+  | "timeout"
+  | "invalid_output"
+  // Login-flow only; `timeout` keeps its meaning for short CLI calls.
+  | "login_cancelled"
+  | "login_expired"
+  | "unknown";
 
 export class PassCliError extends Error {
   type: PassCliErrorType;

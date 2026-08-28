@@ -1,31 +1,37 @@
-import { List, ActionPanel, Action, Icon, showToast, Toast } from "@raycast/api";
-import { useState, useEffect } from "react";
-import { checkAuth, loginWithBrowser } from "./lib/pass-cli";
-import { PassCliError, PROTON_PASS_CLI_DOCS } from "./lib/types";
+import { List, Detail, ActionPanel, Action, Icon, showToast, Toast, open, Clipboard } from "@raycast/api";
+import { useState, useEffect, useRef } from "react";
+import { checkAuth, startBrowserLogin, BrowserLoginHandle } from "./lib/pass-cli";
+import { PassCliError, PassCliErrorType, PROTON_PASS_CLI_DOCS } from "./lib/types";
 import { openTerminalForLogin } from "./lib/terminal";
 import { platformShortcut } from "./lib/shortcuts";
 
-type AuthState = "loading" | "not-installed" | "not-authenticated" | "authenticated";
+type AuthState = "loading" | "not-installed" | "not-authenticated" | "awaiting-browser" | "authenticated";
+
+// One message per terminal state, so none surfaces as an unclassified failure.
+const LOGIN_FAILURE_TITLES: Partial<Record<PassCliErrorType, string>> = {
+  login_cancelled: "Login cancelled",
+  login_expired: "Login timed out",
+  not_installed: "Proton Pass CLI not found",
+};
 
 export default function Command() {
   const [authState, setAuthState] = useState<AuthState>("loading");
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  // Secret: never logged, cached, or put in an error message.
+  const [loginUrl, setLoginUrl] = useState<string | undefined>(undefined);
+  const loginRef = useRef<BrowserLoginHandle | null>(null);
 
   useEffect(() => {
     async function verifyAuth() {
       try {
-        const isAuthenticated = await checkAuth();
-        setAuthState(isAuthenticated ? "authenticated" : "not-authenticated");
+        setAuthState((await checkAuth()) ? "authenticated" : "not-authenticated");
       } catch (error) {
-        if (error instanceof PassCliError) {
-          if (error.type === "not_installed") {
-            setAuthState("not-installed");
-            return;
-          }
-          if (error.type === "not_authenticated") {
-            setAuthState("not-authenticated");
-            return;
-          }
+        if (error instanceof PassCliError && error.type === "not_installed") {
+          setAuthState("not-installed");
+          return;
+        }
+        if (error instanceof PassCliError && error.type === "not_authenticated") {
+          setAuthState("not-authenticated");
+          return;
         }
         await showToast({
           style: Toast.Style.Failure,
@@ -39,37 +45,99 @@ export default function Command() {
     verifyAuth();
   }, []);
 
+  // Not optional: without it a closed window orphans the pass-cli process.
+  useEffect(() => {
+    return () => loginRef.current?.cancel();
+  }, []);
+
   async function handleBrowserLogin() {
-    setIsLoggingIn(true);
-    const toast = await showToast({
-      style: Toast.Style.Animated,
-      title: "Starting Proton Pass login",
-      message: "Complete authentication in your browser",
+    setLoginUrl(undefined);
+    setAuthState("awaiting-browser");
+
+    let handle: BrowserLoginHandle;
+    try {
+      handle = await startBrowserLogin();
+    } catch (error) {
+      await reportLoginFailure(error);
+      return;
+    }
+    loginRef.current = handle;
+
+    handle.onUrl(async (url) => {
+      setLoginUrl(url);
+      try {
+        await open(url);
+      } catch {
+        // A failed launch is not a failed login: the URL is still on screen.
+        await showToast({
+          style: Toast.Style.Failure,
+          title: "Could not open your browser",
+          message: "Open or copy the URL shown to continue.",
+        });
+      }
     });
 
     try {
-      await loginWithBrowser();
-      const isAuthenticated = await checkAuth();
-      if (!isAuthenticated) {
+      await handle.completed;
+      // A clean exit is not proof of a session, so confirm before reporting one.
+      if (!(await checkAuth())) {
         throw new PassCliError("Login did not complete. Please try again.", "not_authenticated");
       }
       setAuthState("authenticated");
-      toast.style = Toast.Style.Success;
-      toast.title = "Logged in";
-      toast.message = "Proton Pass session is active";
+      setLoginUrl(undefined);
+      await showToast({ style: Toast.Style.Success, title: "Logged in", message: "Proton Pass session is active" });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      toast.style = Toast.Style.Failure;
-      toast.title = "Login failed";
-      toast.message = message;
-      setAuthState("not-authenticated");
+      await reportLoginFailure(error);
     } finally {
-      setIsLoggingIn(false);
+      loginRef.current = null;
     }
   }
 
-  if (authState === "loading" || isLoggingIn) {
+  async function reportLoginFailure(error: unknown) {
+    const type = error instanceof PassCliError ? error.type : undefined;
+    await showToast({
+      style: Toast.Style.Failure,
+      title: (type && LOGIN_FAILURE_TITLES[type]) ?? "Login failed",
+      message: error instanceof Error ? error.message : String(error),
+    });
+    setLoginUrl(undefined);
+    setAuthState("not-authenticated");
+  }
+
+  if (authState === "loading") {
     return <List isLoading={true} />;
+  }
+
+  if (authState === "awaiting-browser") {
+    // Entered before any URL is known, so it must render without one.
+    const markdown = loginUrl
+      ? `# Waiting for Authentication\n\nComplete the login in your browser. If it did not open, use the link below.\n\n${loginUrl}`
+      : `# Starting Login\n\nWaiting for Proton Pass to provide an authentication link.\n\nIf no link appears, use the terminal login fallback instead.`;
+
+    return (
+      <Detail
+        markdown={markdown}
+        actions={
+          <ActionPanel>
+            {loginUrl && <Action.OpenInBrowser title="Open Login URL" url={loginUrl} icon={Icon.Globe} />}
+            {loginUrl && (
+              <Action
+                title="Copy Login URL"
+                icon={Icon.Clipboard}
+                onAction={() => Clipboard.copy(loginUrl)}
+                shortcut={platformShortcut(["cmd"], "c")}
+              />
+            )}
+            <Action
+              title="Cancel Login"
+              icon={Icon.XMarkCircle}
+              onAction={() => loginRef.current?.cancel()}
+              shortcut={platformShortcut(["cmd"], ".")}
+            />
+          </ActionPanel>
+        }
+      />
+    );
   }
 
   if (authState === "not-installed") {
