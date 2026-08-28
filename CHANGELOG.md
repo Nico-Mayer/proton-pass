@@ -2,6 +2,7 @@
 
 ## [Improvements] - {PR_MERGE_DATE}
 
+- Add an optional Log Out command that ends your session and resets the CLI's local data; off by default, enable it in the extension's settings
 - Fix: a login now opens your browser and shows the authentication link instead of waiting silently
 - Fix: an unreadable local CLI database now says so and tells you to reset local state, instead of blaming secure key storage
 - Fix: vault roles, item counts, TOTP codes, usernames, and URLs are restored on Proton Pass CLI 2.3.3
