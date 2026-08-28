@@ -6,7 +6,8 @@
   "icon": "extension-icon.png",
   "author": "izyuumi",
   "platforms": [
-    "macOS"
+    "macOS",
+    "Windows"
   ],
   "categories": [
     "Security",
@@ -108,7 +109,7 @@
       "type": "checkbox",
       "title": "Web Integration",
       "label": "Match active browser tab URL in Search Items",
-      "description": "When enabled, Search Items auto-selects logins matching the active tab URL (Raycast web extension required)",
+      "description": "When enabled, Search Items auto-selects logins matching the active tab URL. Requires the Raycast browser extension, which is available on macOS only",
       "default": true,
       "required": false
     }

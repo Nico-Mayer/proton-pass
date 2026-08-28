@@ -1,7 +1,7 @@
 import { getPreferenceValues, environment } from "@raycast/api";
 import { execFile } from "child_process";
 import { homedir } from "os";
-import { delimiter } from "path";
+import { delimiter, join } from "path";
 import { promisify } from "util";
 import {
   Item,
@@ -16,6 +16,7 @@ import {
 import { MOCK_VAULTS, MOCK_ITEMS, MOCK_ITEM_DETAILS, MOCK_TOTP_CODES } from "./mock-data";
 import { clearCache } from "./cache";
 import { ensureCli } from "./cli";
+import { isWindows } from "./platform";
 import { normalizeItem, normalizeItemDetail, normalizeVault, normalizeVaultRole } from "./pass-cli-normalize";
 
 let mockCacheCleared = false;
@@ -66,14 +67,11 @@ function getEnhancedPath(): string {
   const home = homedir();
   const currentPath = process.env.PATH || "";
 
-  const additionalPaths = [
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    `${home}/.local/bin`,
-    `${home}/bin`,
-    "/usr/bin",
-    "/bin",
-  ];
+  // Where a user-installed pass-cli lands, so it is found without configuring an
+  // explicit path. On Windows this is the directory Proton's own installer uses.
+  const additionalPaths = isWindows
+    ? [join(process.env.LOCALAPPDATA || join(home, "AppData", "Local"), "Programs", "ProtonPass")]
+    : ["/opt/homebrew/bin", "/usr/local/bin", `${home}/.local/bin`, `${home}/bin`, "/usr/bin", "/bin"];
 
   return [...additionalPaths, currentPath].filter((p) => p.length > 0).join(delimiter);
 }
@@ -92,12 +90,6 @@ async function getCliPathAsync(): Promise<string> {
   const configured = getConfiguredCliPath();
   if (configured) {
     return configured;
-  }
-
-  // This extension is macOS-only, but keeping a non-throwing fallback here
-  // avoids hard failures when code paths are executed in non-darwin environments.
-  if (process.platform !== "darwin") {
-    return DEFAULT_CLI_COMMAND;
   }
 
   // Ensure CLI is installed (auto-download if needed)

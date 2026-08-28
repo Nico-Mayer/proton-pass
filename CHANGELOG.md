@@ -2,6 +2,8 @@
 
 ## [Improvements] - {PR_MERGE_DATE}
 
+- Add Windows support: the CLI is downloaded, verified, and unpacked automatically, and login opens a native terminal
+- Keyboard shortcuts now use native modifier keys on each platform
 - Update to Raycast API 2.x and Proton Pass CLI 2.3.3
 - Add optional background refresh preference to control cache refresh behavior
 - Add optional web integration to preselect items matching the active browser tab URL

@@ -13,12 +13,18 @@ This extension requires the Proton Pass CLI (`pass-cli`) to be authenticated.
 
 ### 1. CLI Installation (Automatic)
 
-The extension automatically downloads and installs the Proton Pass CLI on first use. No manual installation required!
+The extension automatically downloads and installs the Proton Pass CLI on first use, on both macOS and Windows. No manual installation required!
 
-If you prefer to install manually, you can use Homebrew:
+If you prefer to install manually on macOS, you can use Homebrew:
 
 ```bash
 brew install protonmail/proton/pass-cli
+```
+
+On Windows, use Proton's installation script:
+
+```powershell
+Invoke-WebRequest -Uri https://proton.me/download/pass-cli/install.ps1 -OutFile install.ps1; .\install.ps1
 ```
 
 Or download from [Proton Pass CLI Documentation](https://protonpass.github.io/pass-cli/).
@@ -54,7 +60,7 @@ pass-cli vault list
 - **Default Password Type**: Random characters or memorable passphrase
 - **Transient Clipboard**: Clear password from clipboard after pasting
 - **Background Refresh**: Automatically refresh cached vault and item data
-- **Web Integration**: Auto-select items that match your active browser tab URL (requires Raycast web extension access)
+- **Web Integration**: Auto-select items that match your active browser tab URL (requires the Raycast browser extension, which is available on macOS only)
 
 ## Troubleshooting
 
@@ -74,6 +80,12 @@ If the CLI is installed but not detected, set the full path in extension prefere
 
 ```
 /opt/homebrew/bin/pass-cli
+```
+
+On Windows:
+
+```
+%LOCALAPPDATA%\Programs\ProtonPass\pass-cli.exe
 ```
 
 ### Re-download CLI
