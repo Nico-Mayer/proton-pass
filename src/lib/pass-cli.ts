@@ -237,7 +237,7 @@ export async function checkAuth(): Promise<boolean> {
   }
 
   try {
-    await runCli(["test"]);
+    await runCli(["info", "--output", "json"]);
     return true;
   } catch (error) {
     if (error instanceof PassCliError && error.type === "not_authenticated") {
@@ -396,8 +396,8 @@ export async function generatePassword(options: PasswordOptions): Promise<string
     return (await runCli(args)).trim();
   }
 
-  const args = ["password", "generate", "memorable"];
-  if (options.words !== undefined) args.push("--words", options.words.toString());
+  const args = ["password", "generate", "passphrase"];
+  if (options.words !== undefined) args.push("--count", options.words.toString());
   if (options.separator !== undefined) args.push("--separator", options.separator);
   if (options.capitalize !== undefined) args.push("--capitalize", options.capitalize ? "true" : "false");
   if (options.includeNumbers !== undefined) args.push("--numbers", options.includeNumbers ? "true" : "false");
