@@ -13,7 +13,7 @@ import {
 } from "@raycast/api";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { usePromise } from "@raycast/utils";
-import { listItems, listVaults, getItem, getTotp, checkAuth } from "./lib/pass-cli";
+import { listItems, listVaults, getItem, getTotp, checkDataAccess } from "./lib/pass-cli";
 import { Item, ItemDetail as ItemDetailType, PassCliError, PassCliErrorType, Vault } from "./lib/types";
 import { getItemIcon, formatItemSubtitle, maskPassword } from "./lib/utils";
 import { getCachedItems, setCachedItems, getCachedVaults, setCachedVaults } from "./lib/cache";
@@ -325,7 +325,7 @@ export default function Command() {
     }
 
     try {
-      const isAuth = await checkAuth();
+      const isAuth = await checkDataAccess();
       if (!isAuth) {
         setError({ type: "not_authenticated" });
         setIsLoading(false);

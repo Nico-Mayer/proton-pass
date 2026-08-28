@@ -1,6 +1,6 @@
 import { List, ActionPanel, Action, Icon, showToast, Toast, Color, getPreferenceValues } from "@raycast/api";
 import { useState, useEffect, useRef } from "react";
-import { listVaults, listItems, checkAuth, loginWithBrowser, countVaultItems } from "./lib/pass-cli";
+import { listVaults, listItems, checkDataAccess, loginWithBrowser, countVaultItems } from "./lib/pass-cli";
 import { Vault, Item, PassCliError, VaultRole, PROTON_PASS_CLI_DOCS } from "./lib/types";
 import { getItemIcon } from "./lib/utils";
 import { getCachedVaults, setCachedVaults, getCachedItemsForVault, setCachedItemsForVault } from "./lib/cache";
@@ -121,7 +121,7 @@ export default function Command() {
     }
 
     try {
-      const isAuth = await checkAuth();
+      const isAuth = await checkDataAccess();
       if (!isAuth) {
         setError(new PassCliError("Not authenticated. Please log in to Proton Pass.", "not_authenticated"));
         setIsLoading(false);

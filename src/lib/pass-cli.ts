@@ -204,12 +204,9 @@ function normalizeCliExecutionError(error: unknown, cliPath: string, timeoutMess
   return new PassCliError(safeDetails, "unknown");
 }
 
+// Never mocked. Reporting a success that did not happen would fabricate a login,
+// so this always runs the real CLI, including under `ray develop`.
 export async function loginWithBrowser(): Promise<void> {
-  if (useMockData()) {
-    await ensureMockCacheCleared();
-    return;
-  }
-
   const cliPath = await getCliPathAsync();
   const env = createExecEnv();
 
@@ -231,12 +228,9 @@ function parseJson<T>(text: string, context: string): T {
   }
 }
 
+// Never mocked. The login command reports session state to the user, so it must
+// reflect the real session even under `ray develop`.
 export async function checkAuth(): Promise<boolean> {
-  if (useMockData()) {
-    await ensureMockCacheCleared();
-    return true;
-  }
-
   try {
     await runCli(["info", "--output", "json"]);
     return true;
@@ -246,6 +240,18 @@ export async function checkAuth(): Promise<boolean> {
     }
     throw error;
   }
+}
+
+// The auth gate for the data commands, which render mock data in development and
+// so must pass without a real session. The login command never uses this — it
+// calls checkAuth() directly.
+export async function checkDataAccess(): Promise<boolean> {
+  if (useMockData()) {
+    await ensureMockCacheCleared();
+    return true;
+  }
+
+  return checkAuth();
 }
 
 export async function listVaults(): Promise<Vault[]> {

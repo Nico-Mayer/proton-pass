@@ -1,6 +1,6 @@
 import { List, ActionPanel, Action, Icon, showToast, Toast, Clipboard, Color, getPreferenceValues } from "@raycast/api";
 import { useState, useEffect, useRef } from "react";
-import { listItems, getTotp, checkAuth } from "./lib/pass-cli";
+import { listItems, getTotp, checkDataAccess } from "./lib/pass-cli";
 import { Item, PassCliError, PassCliErrorType } from "./lib/types";
 import { getItemIcon, getTotpRemainingSeconds, formatTotpCode } from "./lib/utils";
 import { getCachedItems, setCachedItems } from "./lib/cache";
@@ -77,7 +77,7 @@ export default function Command() {
     }
 
     try {
-      const isAuth = await checkAuth();
+      const isAuth = await checkDataAccess();
       if (!isAuth) {
         setError("not_authenticated");
         setIsLoading(false);
